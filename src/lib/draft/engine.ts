@@ -8,8 +8,9 @@
  * engine and the stored draft can never disagree about whose turn it is.
  */
 
-import { chooseBotPick, commitDomains } from "./bots";
+import { chooseBotPick, chooseBotPickV2, commitDomains } from "./bots";
 import {
+  botVersionOf,
   passDirectionForRound,
   validateDraftConfig,
   type DraftConfig,
@@ -134,16 +135,28 @@ export function applyPick(
     card: human,
   });
 
+  // The draft's own bot, never the newest: see `botVersion` in config.ts.
+  const version = botVersionOf(state.config);
   for (let seat = 0; seat < state.config.seats; seat++) {
     if (seat === state.humanSeat) continue;
-    const choice = chooseBotPick(
-      packs[seat],
-      committed[seat],
-      state.seed,
-      state.round,
-      state.pickNumber,
-      seat,
-    );
+    const choice =
+      version === 1
+        ? chooseBotPick(
+            packs[seat],
+            committed[seat],
+            state.seed,
+            state.round,
+            state.pickNumber,
+            seat,
+          )
+        : chooseBotPickV2(
+            packs[seat],
+            pools[seat],
+            state.seed,
+            state.round,
+            state.pickNumber,
+            seat,
+          );
     if (!choice) continue;
     takeFromPack(packs[seat], choice.id);
     pools[seat].push(choice);

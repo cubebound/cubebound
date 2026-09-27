@@ -257,8 +257,8 @@ export default function CubeDraftingGuide() {
               draft any cube on the site
             </Link>{" "}
             against bots without waiting for a group, choosing seats, packs, pack
-            size and how legends and battlefields are dealt. The bots are very
-            stupid for now, but it is so satisfying to see your cube at work!
+            size and how legends and battlefields are dealt. The bots are simple
+            and a little unpredictable, but it is so satisfying to see your cube at work!
           </p>
           <p>
             When you have a group, any cube exports to Draftmancer, which runs

@@ -18,12 +18,29 @@ import {
 } from "./config";
 import { createRng, shuffle } from "./rng";
 
-/** The card identity a draft carries around. */
+/**
+ * The card a draft carries around.
+ *
+ * Dealing reads only `id` and `type`. The fields past `domains` are for the
+ * bots (see bots.ts), and every one is **required**, so a query that forgets a
+ * column fails to compile rather than quietly handing the bots a neutral card —
+ * the reasoning the Draftmancer export applies to rarity. They are read live
+ * from `cards` on every replay, never snapshotted.
+ */
 export interface DraftCard {
   id: string;
   name: string;
   type: string;
   domains: string[];
+  energyCost: number | null;
+  /** `Champion`, `Signature`, `Basic`, `Token` or null. */
+  supertype: string | null;
+  /** A unit's or legend's champion. Null on signatures, whose champion is a tag. */
+  champion: string | null;
+  tags: string[];
+  rarity: string;
+  /** The base printing's rarity, so a Showcase or Promo rates as what it is. */
+  baseRarity: string | null;
 }
 
 /** One cube row: a card and how many copies the cube holds in that section. */

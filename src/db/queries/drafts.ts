@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "..";
 import { cards, cubeCards, cubes, draftPicks, drafts, users, type Draft } from "../schema";
@@ -13,56 +14,70 @@ import type { DraftCard, DraftPools, PoolEntry } from "@/lib/draft/packs";
  * draftable cards.
  */
 export async function getDraftPools(cubeId: string): Promise<DraftPools> {
+  // **The order is part of the deal.** `generatePacks` shuffles this list with
+  // a seeded RNG, so reordering it deals different packs from the same seed.
   const rows = await db
     .select({
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      domains: cards.domains,
+      ...draftCardColumns,
       section: cubeCards.section,
       quantity: cubeCards.quantity,
     })
     .from(cubeCards)
     .innerJoin(cards, eq(cards.id, cubeCards.cardId))
+    .leftJoin(baseCard, eq(baseCard.id, cards.baseId))
     .where(eq(cubeCards.cubeId, cubeId))
     .orderBy(asc(cards.id));
 
   const pools: DraftPools = { main: [], legends: [], battlefields: [] };
-  for (const row of rows) {
-    const entry: PoolEntry = {
-      card: { id: row.id, name: row.name, type: row.type, domains: row.domains },
-      quantity: row.quantity,
-    };
-    if (row.section === "main") pools.main.push(entry);
-    else if (row.section === "legends") pools.legends.push(entry);
-    else if (row.section === "battlefields") pools.battlefields.push(entry);
+  for (const { section, quantity, ...card } of rows) {
+    const entry: PoolEntry = { card, quantity };
+    if (section === "main") pools.main.push(entry);
+    else if (section === "legends") pools.legends.push(entry);
+    else if (section === "battlefields") pools.battlefields.push(entry);
   }
   return pools;
 }
 
-/** Card details for every id a draft dealt, so the UI can render them. */
+/**
+ * The base printing, for its rarity: Showcase and Promo are treatments rather
+ * than power tiers, so the bots rate a reprint as the card it reprints — the
+ * same look-through the Draftmancer export makes. A left join, so a missing
+ * base degrades the rating rather than dropping the card.
+ */
+const baseCard = alias(cards, "base");
+
+/** Every `DraftCard` field, selected once for both draft queries. */
+const draftCardColumns = {
+  id: cards.id,
+  name: cards.name,
+  type: cards.type,
+  domains: cards.domains,
+  energyCost: cards.energyCost,
+  supertype: cards.supertype,
+  /** Also rebuilds a legend's full name on export — see `deckListName`. */
+  champion: cards.champion,
+  tags: cards.tags,
+  rarity: cards.rarity,
+  baseRarity: baseCard.rarity,
+};
+
+/** Card details for every id a draft dealt, so the UI can render them and the
+ *  bots can replay against them. */
 export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  energyCost: number | null;
   powerCost: Record<string, number> | null;
-  /** Needed to rebuild a legend's full name on export — see `deckListName`. */
-  champion: string | null;
 }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
     .select({
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      domains: cards.domains,
+      ...draftCardColumns,
       imageThumb: cards.imageThumb,
       imageFull: cards.imageFull,
-      energyCost: cards.energyCost,
       powerCost: cards.powerCost,
-      champion: cards.champion,
     })
     .from(cards)
+    .leftJoin(baseCard, eq(baseCard.id, cards.baseId))
     .where(inArray(cards.id, [...new Set(ids)]));
 
   return new Map(rows.map((row) => [row.id, row]));

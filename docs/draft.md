@@ -1,8 +1,8 @@
 # Draft
 
-Solo drafting against bots lives at `/cube/{username}/{slug}/draft`. **Milestone
-A is done**: configuration chosen per draft, dumb bots, pool-only result. B makes
-the bots smart; C adds the deck builder.
+Solo drafting against bots lives at `/cube/{username}/{slug}/draft`. **Milestones
+A and B are done**: configuration chosen per draft, versioned heuristic bots,
+pool-only result. C adds the deck builder.
 
 - **The engine is pure and deterministic** — `src/lib/draft/`, no database, no
   React, no clock. Given a seed, config and packs, a sequence of human picks
@@ -25,7 +25,10 @@ the bots smart; C adds the deck builder.
   Bounds live in `DRAFT_LIMITS` and are enforced by `validateDraftConfig` **on
   the server** — the config arrives from a browser, so `readDraftConfig` rebuilds
   it field by field rather than spreading it, which also stops a caller
-  smuggling in `passDirections` and pinning the passing order.
+  smuggling in `passDirections` and pinning the passing order, or `botVersion`
+  and choosing how their draft replays. `startDraftAction` stamps the bot
+  version server-side; a stored config is read back through `storedDraftConfig`,
+  which trusts both keys because it is our own snapshot.
   **Seats run 2 to 16, and the ceiling is a sanity bound rather than a product
   opinion.** It was 8, which was the standard draft pod size mistaken for a
   limit: nothing in the engine cares how many seats there are, and for an export
@@ -81,7 +84,8 @@ the bots smart; C adds the deck builder.
   three shots at each.
 - **Rarity plays no part in pack construction.** A cube is already a curated
   pool; re-imposing the printed rarity distribution would double-filter it and
-  put Riot's choices above the cube owner's.
+  put Riot's choices above the cube owner's. Version-2 bots read rarity to
+  decide what to *take* (below); that is pick order, never dealing.
 - **Dealing is without replacement across the whole draft, respecting
   quantity**: a card the cube holds twice appears in at most two packs, total.
   Copies are expanded into individual entries before shuffling, so the limit
@@ -94,12 +98,52 @@ the bots smart; C adds the deck builder.
   `seats × packs × 11`: **block** with the actual numbers, because a draft that
   silently ran short packs reads as an engine bug to whoever hits it, and the
   cube owner can fix it by adding cards.
-- **Bots are deliberately dumb.** Each commits to the domains of its first pick
-  (at most two) and thereafter takes a random in-domain card, falling back to
-  random when the pack offers none. That drains packs in a plausible *shape*
-  without pretending to a skill the engine does not have — and it keeps a bot
-  bug distinguishable from a bot opinion. A one-domain first pick commits to
-  one domain; there is nothing principled to invent for the second.
+- **Bots are versioned, and a draft replays with the bot it was dealt
+  against.** Only the human's picks are replayed; the bots' are recomputed, so
+  a changed bot would change the packs the human saw and a stored pick could
+  vanish from its pack. `drafts.config.botVersion` records which bot a draft
+  got. **Absent means 1**, which is every draft created before versioning, so
+  `DEFAULT_DRAFT_CONFIG` must never carry a version: stored configs are spread
+  over it, and a default would move every old draft onto the new bot.
+  `validateDraftConfig` rejects an unknown version rather than letting it replay
+  as 1. A new bot is a new version beside the old ones, never an edit to one.
+  **Rolling back a deploy that added a version strands every draft made on it**:
+  the older build replays them with the older bot, and a stored pick missing
+  from its pack throws.
+- **Version 1 is frozen, and `check:draft` pins it with a golden hash.** It
+  commits to the domains of its first pick (at most two) and thereafter takes a
+  random in-domain card, falling back to random when the pack offers none. It
+  was deliberately dumb: a plausible *shape* without pretending to a skill the
+  engine did not have, which kept a bot bug distinguishable from a bot opinion.
+  A one-domain first pick commits to one domain; there is nothing principled to
+  invent for the second.
+- **Version 2, what every new draft gets, is a heuristic and deliberately a
+  little noisy.** The loudest complaint about Cube Cobra's bots is that they are
+  too consistent, so each seat draws a persona per draft (how much rarity
+  matters, how soon it commits to domains, how hard a curve gap pulls) and every
+  score carries ±30% jitter. A card scores on quality — `draftmancerRating`, the
+  tier the Draftmancer export rates by (see [exports.md](exports.md)) — times domain fit, curve fit and a signature multiplier.
+  Each rule answers something version 1 measurably did wrong, on 100 seeded
+  drafts of a realistic fixture in `check:draft`:
+  - **One legend, then almost never another.** Version 1 chose a second legend
+    over another card type on offer about 20% of the time, burning a main slot;
+    version 2 about 4%. Seats ending with a legend rose from 81% to 98%.
+  - **Domains held loosely, then committed** — to the legend's once it has one,
+    else its top two by count after three to five main cards. Discipline stays
+    within 0.05 of version 1's, which is the threshold: quality and curve pull
+    against it, and that trade is intended.
+  - **Signatures need their champion.** An orphan signature, with neither the
+    champion's legend nor a champion unit in the pool, is scored near-worthless:
+    chosen over an alternative 15% of the time before, 4% after. The champion
+    is read from `tags`, because `champion` is null on every Signature card.
+    This follows the roadmap item, and **contradicts** the rule in
+    [riftbound.md](riftbound.md) that a signature is playable without its
+    champion — the multipliers are named constants, and setting them to 1
+    turns the heuristic off if the rule wins.
+  - **Noise, not randomness**: the same first pack across 40 seeds went three
+    different ways, and the best-rated card was taken 32 times.
+  Thresholds sit on *voluntary* choices, because every card is drafted and so
+  end-of-draft legend and signature counts are forced by the pool.
 - **Drafting is gated on viewing, not owning** — the point of sharing a cube.
   Sign-in is still required *for the bots*, because that draft is persisted to
   survive a refresh and a row has to belong to someone.
@@ -122,7 +166,10 @@ the bots smart; C adds the deck builder.
   cube mid-draft cannot change packs already dealt. `drafts.packs` stores card
   *ids*; details come from `cards`, which cube edits don't touch. A card
   deleted from the database outright makes the draft unresumable, and it says so
-  rather than dealing a hole.
+  rather than dealing a hole. **Version-2 bots read card fields live**
+  (rarity, base printing, tags, cost), so a sync that changes one can change a
+  bot pick after the fact; `restoreDraftState` catches the replay throwing and
+  says the draft can't be resumed rather than landing on `error.tsx`.
 - **The pool sits beneath the packs as a curve**, not beside them: piles by
   energy cost with legends and battlefields kept separate, because those are
   off the cost scale rather than at the cheap end of it. Cards **stack** within
@@ -211,5 +258,5 @@ the bots smart; C adds the deck builder.
   request time however green the build looks.
 - Bot picks are stored as well as the human's, though only the human's are
   replayed — the bots' are a deterministic function of the seed, so feeding
-  them back would assert them twice. They are kept for readability and to give
-  milestone B's smarter bots something to be compared against.
+  them back would assert them twice. They are kept for readability and so bot
+  versions can be compared on real drafts.

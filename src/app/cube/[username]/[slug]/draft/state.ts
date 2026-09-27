@@ -1,6 +1,6 @@
 import { getDraftCards, getDraftPicks } from "@/db/queries/drafts";
 import type { Draft } from "@/db/schema";
-import { DEFAULT_DRAFT_CONFIG, type DraftConfig } from "@/lib/draft/config";
+import { storedDraftConfig, type DraftConfig } from "@/lib/draft/config";
 import { createDraft, type DraftState } from "@/lib/draft/engine";
 import type { DraftCard, PackGrid } from "@/lib/draft/packs";
 import { applyPick } from "@/lib/draft/engine";
@@ -16,10 +16,7 @@ import { applyPick } from "@/lib/draft/engine";
 export type DetailedCard = DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  energyCost: number | null;
   powerCost: Record<string, number> | null;
-  /** Needed to rebuild a legend's full name on export — see `deckListName`. */
-  champion: string | null;
 };
 
 /** Turns the stored id grid back into cards the engine can work with. */
@@ -39,12 +36,7 @@ export function hydratePacks(
 
 /** Config as stored, falling back to the current defaults for older rows. */
 export function configFrom(draft: Draft): DraftConfig {
-  const stored = draft.config as Partial<DraftConfig> | null;
-  return {
-    ...DEFAULT_DRAFT_CONFIG,
-    ...(stored ?? {}),
-    passDirections: stored?.passDirections ?? DEFAULT_DRAFT_CONFIG.passDirections,
-  };
+  return storedDraftConfig(draft.config);
 }
 
 export interface RestoredDraft {
@@ -88,9 +80,21 @@ export async function restoreDraftState(
     .filter((pick) => pick.seat === draft.humanSeat)
     .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
 
-  for (const pick of humanPicks) {
-    if (state.status === "complete") break;
-    state = applyPick(state, pick.cardId).state;
+  // A stored pick that is no longer in its pack means the replay has diverged
+  // from the draft as it was played: card data the bots read changed under it,
+  // or a build replayed it with the wrong bot. Say so rather than landing on
+  // the error page.
+  try {
+    for (const pick of humanPicks) {
+      if (state.status === "complete") break;
+      state = applyPick(state, pick.cardId).state;
+    }
+  } catch {
+    return {
+      error:
+        "This draft can't be rebuilt as it was played, so it can't be resumed. " +
+        "Start a new one from the cube.",
+    };
   }
 
   return { state, cardsById };

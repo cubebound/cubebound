@@ -254,8 +254,8 @@ export const drafts = pgTable(
  * Every pick, human and bot, in the order it happened.
  *
  * Bot picks are derivable from the seed, but storing them makes a finished
- * draft readable without re-running the engine and gives milestone B's smarter
- * bots something to be compared against.
+ * draft readable without re-running the engine, and it is how the bot versions
+ * (see `botVersion` in src/lib/draft/config.ts) can be compared on real drafts.
  */
 export const draftPicks = pgTable(
   "draft_picks",

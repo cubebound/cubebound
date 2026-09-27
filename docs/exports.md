@@ -6,7 +6,7 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
 **whole cube** into a Draftmancer Custom Card List so other people can draft it.
 
 - **Why Draftmancer at all.** Our own drafting is one person against
-  deliberately dumb bots, and **we are not building multiplayer lobbies** — that
+  heuristic bots, and **we are not building multiplayer lobbies** — that
   is parked, and this is what replaces it rather than a stopgap until it is
   written. Draftmancer already runs multiplayer drafts in a browser, and its
   **custom card** support lets it run a game it has never heard of:
@@ -121,7 +121,11 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   Riftbound card and have no colour to read either, so an unrated pool makes
   them pick at random. Printed rarity is a weak proxy, but it is the only signal
   we have until pick data exists. One function resolves the tier and both the
-  rarity and the rating come from it, so the two cannot disagree.
+  rarity and the rating come from it, so the two cannot disagree — and our own
+  version-2 bots score quality with the same `draftmancerRating` (see
+  [draft.md](draft.md)). **So changing the rating changes version-2 bot picks
+  in drafts already played**, which breaks their replay: a retune needs a new
+  bot version, not an edit.
   **Showcase and Promo are printing treatments, not power tiers**, so the
   resolution looks through `base_id` to the canonical printing — all 120
   showcase rows resolve that way (70 Rare, 42 Epic). Promo mostly does not (73
@@ -158,7 +162,7 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   **Crack-A-Pack**; `DraftSettings` renders once above them and each tab carries
   only its own action. The row wraps below `sm` rather than scrolling sideways,
   which is the rule the cube page's tabs already follow. Drafting a cube with other people is the thing people want, and
-  our own bots are deliberately dumb — whichever tab leads should also be the
+  our own bots are simple heuristics — whichever tab leads should also be the
   default, or the highlighted tab is the second one. They differ in *where* the
   draft happens, not in what a legend slot is, so configuring the pack template
   twice would have meant two copies of that form and eventually two answers. It

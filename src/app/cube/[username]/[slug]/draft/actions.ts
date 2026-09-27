@@ -17,7 +17,11 @@ import {
 import type { Cube, Draft, User } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseCube, suspensionError } from "@/lib/cube-access";
-import { readDraftConfig, validateDraftConfig } from "@/lib/draft/config";
+import {
+  CURRENT_BOT_VERSION,
+  readDraftConfig,
+  validateDraftConfig,
+} from "@/lib/draft/config";
 import { applyPick } from "@/lib/draft/engine";
 import { generatePacks } from "@/lib/draft/packs";
 
@@ -98,8 +102,9 @@ export async function startDraftAction(
     drafterId: allowed.profile.id,
     seed,
     // Snapshotted so a cube edited mid-draft — or different settings next
-    // time — cannot change what was dealt.
-    config: { ...config },
+    // time — cannot change what was dealt. The bot version is stamped here,
+    // by the server, so the draft replays with the bot it was dealt against.
+    config: { ...config, botVersion: CURRENT_BOT_VERSION },
     packs: generated.packs.map((round) => round.map((pack) => pack.map((c) => c.id))),
     seats: config.seats,
     humanSeat: 0,

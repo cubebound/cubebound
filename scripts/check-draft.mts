@@ -9,21 +9,29 @@
  *
  *   npm run check:draft
  */
-import { chooseBotPick, isInDomain } from "../src/lib/draft/bots";
+import { createHash } from "node:crypto";
+
+import { chooseBotPick, chooseBotPickV2, isInDomain } from "../src/lib/draft/bots";
 import {
+  botVersionOf,
+  CURRENT_BOT_VERSION,
   DEFAULT_DRAFT_CONFIG,
   finalPoolSize,
   mainSlotsPerPack,
   canUseEitherSlot,
   passDirectionForRound,
+  readDraftConfig,
+  storedDraftConfig,
   totalMainCardsNeeded,
   validateDraftConfig,
   type DraftConfig,
 } from "../src/lib/draft/config";
-import { applyPick, createDraft } from "../src/lib/draft/engine";
+import { applyPick, createDraft, replay } from "../src/lib/draft/engine";
+import { draftmancerRating } from "../src/lib/draftmancer-export";
 import {
   buildMainPool,
   generatePacks,
+  type DraftCard,
   type DraftPools,
   type PoolEntry,
 } from "../src/lib/draft/packs";
@@ -36,6 +44,27 @@ const expect = (ok: boolean, message: string) => {
 
 const DOMAINS = ["Fury", "Calm", "Mind", "Body", "Chaos", "Order"];
 const config: DraftConfig = DEFAULT_DRAFT_CONFIG;
+
+const RARITY_CYCLE = ["Common", "Common", "Uncommon", "Rare", "Epic"];
+
+/** A fixture card. The bot-only fields default to a plain common with no
+ *  cost; dealing and version 1 read none of them, so the golden run below is
+ *  unaffected by what they hold. */
+function fixtureCard(
+  base: Pick<DraftCard, "id" | "name" | "type" | "domains">,
+  extra: Partial<DraftCard> = {},
+): DraftCard {
+  return {
+    energyCost: null,
+    supertype: null,
+    champion: null,
+    tags: [],
+    rarity: "Common",
+    baseRarity: null,
+    ...base,
+    ...extra,
+  };
+}
 
 /**
  * A pool comfortably larger than the draft needs, with deliberate quantities
@@ -56,7 +85,10 @@ function buildPools(): DraftPools {
           ? [DOMAINS[index % 6], DOMAINS[(index + 2) % 6]]
           : [DOMAINS[index % 6]];
     main.push({
-      card: { id: `MAIN-${index}`, name: `Main Card ${index}`, type: "Unit", domains },
+      card: fixtureCard(
+        { id: `MAIN-${index}`, name: `Main Card ${index}`, type: "Unit", domains },
+        { energyCost: index % 9, rarity: RARITY_CYCLE[index % RARITY_CYCLE.length] },
+      ),
       quantity,
     });
     copies += quantity;
@@ -64,17 +96,17 @@ function buildPools(): DraftPools {
   }
 
   const legends: PoolEntry[] = Array.from({ length: 14 }, (_, i) => ({
-    card: {
+    card: fixtureCard({
       id: `LEG-${i}`,
       name: `Legend ${i}`,
       type: "Legend",
       domains: [DOMAINS[i % 6], DOMAINS[(i + 3) % 6]],
-    },
+    }),
     quantity: i % 4 === 0 ? 2 : 1,
   }));
 
   const battlefields: PoolEntry[] = Array.from({ length: 12 }, (_, i) => ({
-    card: { id: `BF-${i}`, name: `Battlefield ${i}`, type: "Battlefield", domains: [] },
+    card: fixtureCard({ id: `BF-${i}`, name: `Battlefield ${i}`, type: "Battlefield", domains: [] }),
     quantity: 1,
   }));
 
@@ -87,12 +119,12 @@ const pools = buildPools();
  *  the interesting variable is the slot counts rather than the quantities. */
 function makeEntries(prefix: string, count: number, type: string): PoolEntry[] {
   return Array.from({ length: count }, (_, i) => ({
-    card: {
+    card: fixtureCard({
       id: `${prefix}-${i}`,
       name: `${prefix} ${i}`,
       type,
       domains: [DOMAINS[i % 6]],
-    },
+    }),
     quantity: 1,
   }));
 }
@@ -729,6 +761,333 @@ const typesIn = (packs: { type: string }[][][]) => {
   expect(
     passDirectionForRound(legacy, 3) === "right",
     "and past its end the derivation takes over",
+  );
+}
+
+// --- Bot versions -------------------------------------------------------------
+//
+// A draft is rebuilt by replaying the human's picks, and the bots' picks are
+// recomputed, so the bot a draft was dealt against has to be the one it replays
+// with forever. Version 1 is frozen for every draft stored without a
+// `botVersion`; these assertions are what hold it there.
+{
+  // 1. The golden run. Captured from the engine *before* version 2 existed, on
+  // this exact fixture and seed. The fixture's bot-only fields were added after,
+  // and neither dealing nor version 1 reads them, so the hash must not move. If
+  // it does, every draft already sat in replays differently.
+  const GOLDEN_LOG_SHA256 = "bdc9fe3e5a330ed694f75e81af8cde7e702cae0b8c1c767dd5ec1dc1c166b4eb";
+  const GOLDEN_POOLS_SHA256 = "e7a4433cb5ace419d8bdb1428909610ddc9374a586090745fc47b7e24d298ff4";
+  const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  const poolIds = (state: { pools: DraftCard[][] }) => state.pools.map((p) => p.map((c) => c.id));
+
+  expect(
+    sha(run.log) === GOLDEN_LOG_SHA256,
+    "version 1 no longer reproduces the golden draft: every stored draft would replay differently",
+  );
+  expect(sha(poolIds(run.state)) === GOLDEN_POOLS_SHA256, "version 1's final pools moved");
+
+  // 2. A stored snapshot with no `botVersion`, round-tripped through JSON the
+  // way `drafts.config` is, replays onto exactly the golden pools.
+  const humanPicks = run.log.filter((l) => l.seat === 0).map((l) => l.cardId);
+  const replayWith = (stored: unknown) =>
+    replay(
+      createDraft({ config: storedDraftConfig(stored), packs: run.generated.packs, seed: SEED }),
+      humanPicks,
+    );
+  const oldConfig = JSON.parse(JSON.stringify(config));
+  expect(!("botVersion" in oldConfig), "the golden config must be an old, unversioned one");
+  expect(botVersionOf(storedDraftConfig(oldConfig)) === 1, "an unversioned snapshot must mean bot 1");
+  expect(
+    sha(poolIds(replayWith(oldConfig))) === GOLDEN_POOLS_SHA256,
+    "an unversioned stored draft must replay onto the golden pools",
+  );
+  expect(
+    botVersionOf(storedDraftConfig({ ...oldConfig, botVersion: 2 })) === 2,
+    "a stored botVersion must be kept",
+  );
+  // And the switch is real: the same human picks under bot 2 either land on
+  // different pools or stop being legal, which is exactly why version matters.
+  let divergent = false;
+  try {
+    divergent = sha(poolIds(replayWith({ ...oldConfig, botVersion: 2 }))) !== GOLDEN_POOLS_SHA256;
+  } catch {
+    divergent = true;
+  }
+  expect(divergent, "bot 2 replayed identically to bot 1, so the version is not being read");
+
+  // 3. The browser never chooses, and the defaults never carry a version.
+  for (const version of [1, 2, "2"]) {
+    expect(
+      !("botVersion" in readDraftConfig({ ...DEFAULT_DRAFT_CONFIG, botVersion: version })),
+      `readDraftConfig must drop a botVersion from input (${JSON.stringify(version)})`,
+    );
+  }
+  expect(
+    !("botVersion" in DEFAULT_DRAFT_CONFIG),
+    "DEFAULT_DRAFT_CONFIG must not carry a botVersion, or every old draft moves to the new bot",
+  );
+  for (const bad of [3, "2", 1.5, 0]) {
+    const problems = validateDraftConfig({ ...config, botVersion: bad as never });
+    expect(
+      problems.some((p) => p.field === "botVersion"),
+      `validateDraftConfig must reject botVersion ${JSON.stringify(bad)}`,
+    );
+  }
+  expect(
+    validateDraftConfig({ ...config, botVersion: CURRENT_BOT_VERSION }).length === 0,
+    "the current bot version must validate",
+  );
+}
+
+// --- Version 2 against version 1 ---------------------------------------------
+//
+// A fixture shaped like a real cube: six domains, every rarity, a spread of
+// costs, champion units, legends naming the same champions, and signature
+// cards that carry their champion as a tag rather than in `champion`, as the
+// sync stores them. Both bots draft the same packs from the same seeds.
+{
+  const CHAMPIONS = ["Ahri", "Darius", "Jinx", "Garen", "Lux", "Yasuo", "Annie", "Sett", "Vi", "Teemo"];
+  const RARITIES = ["Common", "Common", "Common", "Uncommon", "Uncommon", "Rare", "Epic", "Showcase"];
+  const main: PoolEntry[] = [];
+  for (let i = 0; i < 300; i++) {
+    const champion = CHAMPIONS[i % CHAMPIONS.length];
+    const signature = i % 23 === 0;
+    const championUnit = !signature && i % 17 === 0;
+    const domains =
+      i % 13 === 0
+        ? []
+        : i % 6 === 0
+          ? [DOMAINS[i % 6], DOMAINS[(i + 1) % 6]]
+          : [DOMAINS[(i * 7) % 6]];
+    main.push({
+      card: fixtureCard(
+        {
+          id: `M2-${String(i).padStart(3, "0")}`,
+          name: `Card ${i}`,
+          type: signature ? "Spell" : "Unit",
+          domains,
+        },
+        {
+          energyCost: i % 19 === 0 ? null : i % 9,
+          rarity: RARITIES[i % RARITIES.length],
+          baseRarity: RARITIES[i % RARITIES.length] === "Showcase" ? "Rare" : null,
+          supertype: signature ? "Signature" : championUnit ? "Champion" : null,
+          champion: championUnit ? champion : null,
+          tags: signature || championUnit ? [champion] : [],
+        },
+      ),
+      quantity: 1,
+    });
+  }
+  const legends: PoolEntry[] = CHAMPIONS.flatMap((champion, i) =>
+    [0, 1].map((copy) => ({
+      card: fixtureCard(
+        {
+          id: `L2-${i}-${copy}`,
+          name: `Legend of ${champion} ${copy}`,
+          type: "Legend",
+          domains: [DOMAINS[(i + copy) % 6], DOMAINS[(i + copy + 2) % 6]],
+        },
+        { champion, rarity: "Rare" },
+      ),
+      quantity: 1,
+    })),
+  );
+  const battlefields: PoolEntry[] = Array.from({ length: 16 }, (_, i) => ({
+    card: fixtureCard({ id: `B2-${i}`, name: `Field ${i}`, type: "Battlefield", domains: [] }),
+    quantity: 1,
+  }));
+  const realistic: DraftPools = { main, legends, battlefields };
+
+  const CURVE = [0.3, 0.22, 0.2, 0.14, 0.14];
+  const bucket = (cost: number) => (cost <= 2 ? 0 : cost >= 6 ? 4 : cost - 2);
+  const stats = { burn: 0, withLegend: 0, curveDev: 0, dead: 0, rating: 0, ratingN: 0, discipline: 0 };
+  type Stats = typeof stats;
+
+  const measure = (pool: DraftCard[], into: Stats) => {
+    const legendsHeld = pool.filter((c) => c.type === "Legend");
+    into.burn += Math.max(0, legendsHeld.length - 1);
+    if (legendsHeld.length > 0) into.withLegend += 1;
+    const mainCards = pool.filter((c) => c.type !== "Legend" && c.type !== "Battlefield");
+    const costed = mainCards.filter((c) => c.energyCost !== null);
+    const counts = [0, 0, 0, 0, 0];
+    for (const c of costed) counts[bucket(c.energyCost!)] += 1;
+    into.curveDev +=
+      costed.length === 0
+        ? 0
+        : counts.reduce((sum, n, b) => sum + Math.abs(n / costed.length - CURVE[b]), 0) / 5;
+    const champions = new Set(
+      pool
+        .filter((c) => c.type === "Legend" || (c.type === "Unit" && c.supertype === "Champion"))
+        .map((c) => c.champion),
+    );
+    into.dead += pool.filter(
+      (c) => c.supertype === "Signature" && !c.tags.some((t) => champions.has(t)),
+    ).length;
+    for (const c of mainCards) {
+      into.rating += draftmancerRating(c);
+      into.ratingN += 1;
+    }
+    const domainCounts = new Map<string, number>();
+    for (const c of mainCards) for (const d of c.domains) domainCounts.set(d, (domainCounts.get(d) ?? 0) + 1);
+    const top = [...domainCounts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([d]) => d);
+    const coloured = mainCards.filter((c) => c.domains.length > 0);
+    into.discipline +=
+      coloured.length === 0
+        ? 1
+        : coloured.filter((c) => c.domains.every((d) => top.includes(d))).length / coloured.length;
+  };
+
+  const SEEDS = 100;
+  const byVersion = { 1: { ...stats }, 2: { ...stats } } as Record<1 | 2, Stats>;
+  /**
+   * Choices, not outcomes. Every card in a pack is drafted, so a bot handed
+   * the last card takes a second legend or a stranded signature whatever it
+   * prefers; counting those at the end measures the pack, not the bot. These
+   * count only picks where the pack offered something else.
+   */
+  const choices = {
+    1: { legendOpp: 0, legendTook: 0, sigOpp: 0, sigTook: 0 },
+    2: { legendOpp: 0, legendTook: 0, sigOpp: 0, sigTook: 0 },
+  };
+  const championsOf = (pool: readonly DraftCard[]) =>
+    new Set(
+      pool
+        .filter((c) => c.type === "Legend" || (c.type === "Unit" && c.supertype === "Champion"))
+        .map((c) => c.champion),
+    );
+  const orphan = (card: DraftCard, champions: Set<string | null>) =>
+    card.supertype === "Signature" && !card.tags.some((t) => champions.has(t));
+  let botSeats = 0;
+  let v2Deterministic = true;
+  let v2MatchesCold = true;
+  for (let n = 0; n < SEEDS; n++) {
+    const seed = `bots-compare-${n}`;
+    const dealt = generatePacks(config, realistic, seed);
+    if (!dealt.ok) {
+      failures.push(`the comparison fixture failed to deal: ${dealt.error}`);
+      break;
+    }
+    for (const version of [1, 2] as const) {
+      const cfg: DraftConfig = { ...config, botVersion: version };
+      const human = createRng(seed, "human-choices");
+      let state = createDraft({ config: cfg, packs: dealt.packs, seed });
+      const logIds: string[] = [];
+      while (state.status === "active") {
+        const before = state.packs.map((p) => [...p]);
+        const poolsBefore = state.pools.map((p) => [...p]);
+        const { round, pickNumber } = state;
+        const result = applyPick(state, human.pick(state.packs[0])!.id);
+        for (const pick of result.picks) {
+          logIds.push(pick.card.id);
+          if (pick.seat !== 0) {
+            const pack = before[pick.seat];
+            const held = poolsBefore[pick.seat];
+            const tally = choices[version];
+            if (
+              held.some((c) => c.type === "Legend") &&
+              pack.some((c) => c.type === "Legend") &&
+              pack.some((c) => c.type !== "Legend")
+            ) {
+              tally.legendOpp += 1;
+              if (pick.card.type === "Legend") tally.legendTook += 1;
+            }
+            const champions = championsOf(held);
+            if (pack.some((c) => orphan(c, champions)) && pack.some((c) => !orphan(c, champions))) {
+              tally.sigOpp += 1;
+              if (orphan(pick.card, champions)) tally.sigTook += 1;
+            }
+          }
+          if (version === 2 && pick.seat !== 0 && n < 5) {
+            const cold = chooseBotPickV2(before[pick.seat], poolsBefore[pick.seat], seed, round, pickNumber, pick.seat);
+            if (cold?.id !== pick.card.id) v2MatchesCold = false;
+          }
+        }
+        state = result.state;
+      }
+      for (let seat = 1; seat < config.seats; seat++) measure(state.pools[seat], byVersion[version]);
+      if (version === 1) botSeats += config.seats - 1;
+
+      if (version === 2 && n < 5) {
+        // Same seed twice: the same draft, pick for pick.
+        const again: string[] = [];
+        const human2 = createRng(seed, "human-choices");
+        let s2 = createDraft({ config: cfg, packs: dealt.packs, seed });
+        while (s2.status === "active") {
+          const r = applyPick(s2, human2.pick(s2.packs[0])!.id);
+          for (const p of r.picks) again.push(p.card.id);
+          s2 = r.state;
+        }
+        if (again.join() !== logIds.join()) v2Deterministic = false;
+      }
+    }
+  }
+
+  const per = (s: Stats) => ({
+    burn: s.burn / botSeats,
+    withLegend: s.withLegend / botSeats,
+    curveDev: s.curveDev / botSeats,
+    dead: s.dead / botSeats,
+    rating: s.rating / Math.max(1, s.ratingN),
+    discipline: s.discipline / botSeats,
+  });
+  const v1 = per(byVersion[1]);
+  const v2 = per(byVersion[2]);
+  const fmt = (x: number) => x.toFixed(3);
+  const rate = (took: number, opp: number) => (opp === 0 ? 0 : took / opp);
+  const legendChoice = [1, 2].map((v) => rate(choices[v as 1 | 2].legendTook, choices[v as 1 | 2].legendOpp));
+  const sigChoice = [1, 2].map((v) => rate(choices[v as 1 | 2].sigTook, choices[v as 1 | 2].sigOpp));
+  console.log(
+    `bots over ${SEEDS} drafts (per bot seat)   v1 -> v2\n` +
+      `  extra legends                  ${fmt(v1.burn)} -> ${fmt(v2.burn)}\n` +
+      `  seats with a legend            ${fmt(v1.withLegend)} -> ${fmt(v2.withLegend)}\n` +
+      `  curve deviation                ${fmt(v1.curveDev)} -> ${fmt(v2.curveDev)}\n` +
+      `  signatures without champion    ${fmt(v1.dead)} -> ${fmt(v2.dead)}\n` +
+      `  mean rating of main picks      ${fmt(v1.rating)} -> ${fmt(v2.rating)}\n` +
+      `  main cards in top two domains  ${fmt(v1.discipline)} -> ${fmt(v2.discipline)}
+` +
+      `  chose a 2nd legend, had others ${fmt(legendChoice[0])} -> ${fmt(legendChoice[1])}
+` +
+      `  chose an orphan signature      ${fmt(sigChoice[0])} -> ${fmt(sigChoice[1])}`,
+  );
+
+  expect(v2Deterministic, "bot 2 must deal the same draft from the same seed");
+  expect(v2MatchesCold, "the engine's bot 2 picks must equal chooseBotPickV2 called cold");
+  expect(v2.burn < v1.burn, `bot 2 should end with fewer spare legends (${fmt(v1.burn)} -> ${fmt(v2.burn)})`);
+  expect(
+    legendChoice[1] < 0.05 && legendChoice[1] < legendChoice[0] / 4,
+    `bot 2 should almost never choose a second legend over another card (${fmt(legendChoice[0])} -> ${fmt(legendChoice[1])})`,
+  );
+  expect(v2.withLegend >= 0.9, `bot 2 should nearly always end with a legend (${fmt(v2.withLegend)})`);
+  expect(v2.curveDev < v1.curveDev, `bot 2 should draft a closer curve (${fmt(v1.curveDev)} -> ${fmt(v2.curveDev)})`);
+  expect(v2.dead < v1.dead, `bot 2 should end with fewer stranded signatures (${fmt(v1.dead)} -> ${fmt(v2.dead)})`);
+  expect(
+    sigChoice[1] < sigChoice[0] / 2,
+    `bot 2 should rarely choose a signature it has no champion for (${fmt(sigChoice[0])} -> ${fmt(sigChoice[1])})`,
+  );
+  expect(v2.rating > v1.rating, `bot 2 should take better cards (${fmt(v1.rating)} -> ${fmt(v2.rating)})`);
+  expect(
+    v2.discipline >= v1.discipline - 0.05,
+    `bot 2 should hold its domains about as well (${fmt(v1.discipline)} -> ${fmt(v2.discipline)})`,
+  );
+
+  // "Slightly noisy", not random: the same first pack in front of the same
+  // seat, across different seeds, should not always go the same way, and the
+  // best card should still be taken far more often than chance.
+  const firstPack = realistic.main.slice(0, 12).map((entry) => entry.card);
+  const firstPicks = Array.from({ length: 40 }, (_, n) =>
+    chooseBotPickV2(firstPack, [], `noise-${n}`, 0, 0, 1)!.id,
+  );
+  const distinct = new Set(firstPicks).size;
+  const bestRating = Math.max(...firstPack.map((c) => draftmancerRating(c)));
+  const tookBest = firstPicks.filter(
+    (id) => draftmancerRating(firstPack.find((c) => c.id === id)!) === bestRating,
+  ).length;
+  console.log(`  first pick over 40 seeds: ${distinct} distinct, best-rated taken ${tookBest}`);
+  expect(distinct >= 3, `bot 2's first pick should vary across drafts (${distinct} distinct in 40)`);
+  expect(
+    tookBest / firstPicks.length > (1 / 12) * 2 && tookBest / firstPicks.length <= 0.9,
+    `bot 2 should favour the best-rated card, but not always take it (${tookBest} of 40)`,
   );
 }
 

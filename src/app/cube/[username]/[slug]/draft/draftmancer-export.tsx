@@ -6,7 +6,7 @@ import { btn } from "@/lib/ui";
 /**
  * The export half of the draft screen: the same cube, drafted somewhere else.
  *
- * Solo drafting here is one person against deliberately dumb bots. Draftmancer
+ * Solo drafting here is one person against simple heuristic bots. Draftmancer
  * runs multiplayer drafts in a browser, and its custom-card support is what lets
  * it handle a game it has never heard of — so this is the shortest path from a
  * cube to a real draft pod, and why the tab says what it is *for* rather than

@@ -6,8 +6,8 @@
  * has never heard of: a `[CustomCards]` block defines cards by name, type and
  * image URL, and the sheets below reference them by name. Cubecana already
  * runs Lorcana cubes through it this way. Since our own drafting is solo
- * against deliberately dumb bots, this is how a cube gets drafted by eight
- * actual people today.
+ * against heuristic bots, this is how a cube gets drafted by eight actual
+ * people today.
  *
  * The file has four parts and the order matters — `[CustomCards]` must come
  * first, and `[Settings]` before the sheets:
@@ -146,6 +146,11 @@ export function draftmancerRarity(
  * rather than an absence, so an unresolvable card would be picked dead last —
  * and there are 339 Promo rows sitting in real cubes. 2 is the middle of the
  * 1–4 range actually in use, so it is neither favoured nor buried.
+ *
+ * **Our own version-2 bots score with this too** (see bots.ts), and drafts are
+ * replayed rather than stored, so changing a tier here changes the bot picks
+ * of drafts already played and can leave them unresumable. Retuning it for
+ * the bots means a new bot version, not an edit here.
  */
 const RARITY_RATING: Record<DraftmancerRarity, number> = {
   common: 1,
