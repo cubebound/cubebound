@@ -146,8 +146,10 @@ broken until production is migrated. Any report on work that includes a
 migration must say so explicitly — the deploy will look successful and the
 feature will fail at request time.
 
-Commit per logical piece of work with a descriptive message. **Do not merge to
-`master`, and do not suggest merging** — the owner decides when work goes live.
+Commit per logical piece of work with a descriptive message. **Merge to `master`
+only when the owner explicitly asks, and never suggest it unprompted** — the owner
+decides when work goes live. Asked, merge each branch `--no-ff`, add a separate
+"Mark item N merged" roadmap commit, push, then delete the merged branch.
 
 ### Secrets, auth and RLS
 
@@ -286,6 +288,7 @@ job.
 | Touching | Read |
 | --- | --- |
 | A card query, a filter, sorting, `/cards` | [docs/card-browser.md](docs/card-browser.md) |
+| A card's own page, `/cards/{type}/{slug}`, `cardPagePath`, a percentage on screen | [docs/card-browser.md](docs/card-browser.md) |
 | `base_id`, `collapseKey`, the printing picker, `card-ids.ts`, `0003` | [docs/printings.md](docs/printings.md) |
 | The sync, an adapter, `scripts/card-sources/` | [docs/card-data.md](docs/card-data.md) |
 | Card art, a thumbnail, an `<img>`, `card-art.tsx` | [docs/card-images.md](docs/card-images.md) |

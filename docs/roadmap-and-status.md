@@ -38,6 +38,11 @@ us bandwidth, and the reason it is the one export that needs an account. See
 `/settings`, and `/privacy` describes what that does. See
 [moderation.md](moderation.md).
 
+**Card popularity has shipped** — every card says how often it is cubed,
+`/cards` opens on "Most played", each widely cubed card has a page of the cards
+cubed alongside it, and a signed-in owner can add a card to a cube from any
+card's detail box. See [card-browser.md](card-browser.md).
+
 Open items:
 - **The production origin is derived from the request**, not from config —
   `resolveSiteUrl` reads the forwarded host, so cubebound.gg, preview
@@ -54,7 +59,7 @@ Open items:
 **The [cubebound build order](https://claude.ai/artifact/5xyrDck2rNoMExUoVtrqGW) doc
 is the roadmap, and it is the only authoritative copy.** It carries each item's
 reasoning and your own note deciding it. The list below is a **snapshot last refreshed
-on 26 September 2026** so a session with no access to that doc is not flying blind;
+on 27 September 2026** so a session with no access to that doc is not flying blind;
 where the two disagree, the doc wins, and if you are about to start something,
 open it rather than trusting this.
 
@@ -71,14 +76,19 @@ open it rather than trusting this.
    cube" in [cube-editor.md](cube-editor.md).
 5b. ✅ Rename a cube while cloning it, so a clone is not stuck with `copy-of-`.
     Merged in the same `0a1e34c`.
-6. Popularity %, placed carefully.
+6. ✅ Popularity %, placed carefully. Merged `943841c`: how often a card is
+    cubed on every surface showing a card, `/cards` opening on "Most played",
+    a "Cards commonly cubed with" page per card at `/cards/{type}/{slug}`
+    ranked by pairing strength, and adding a card to a cube from its detail
+    box. The read is in [discovery.md](discovery.md), the arithmetic is
+    `check:popularity`'s, and the surfaces are in
+    [card-browser.md](card-browser.md).
 6b. ✅ Tokens are not cards: hide them from the browser and keep them out of
     cubes. Merged `351526a`; see the tokens bullet in
     [card-browser.md](card-browser.md).
 
 **Next**
 
-7. Limited formats: a sealed tab, then retail products.
 8. The Draftmancer round trip — a spike, not a build.
 9. Smarter bots. Lower priority.
 
@@ -96,7 +106,10 @@ than what ships)
 
 **Parked, with the decision already made — do not re-argue these.** Multiplayer
 draft lobbies are **not being built**: item 8, the Draftmancer handoff, is the
-answer instead. Also parked: one shared filter expression language (the card pool
+answer instead. **Limited formats are not being built either**, decided 27
+September 2026: no sealed tab, no retail sealed or retail draft at printed odds,
+because Rift Atlas's sealed builder already does it well; item 7 was removed
+for that reason, and 8 and 9 keep their numbers. Also parked: one shared filter expression language (the card pool
 is small enough that it is not required yet), proxy sheets, a deck builder over a
 drafted pool, cube snapshots, a public read API, surfacing draftability on the cube
 page, and anything needing a migration. The doc records your reason for each.
