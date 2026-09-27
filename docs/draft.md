@@ -122,28 +122,37 @@ pool-only result. C adds the deck builder.
   too consistent, so each seat draws a persona per draft (how much rarity
   matters, how soon it commits to domains, how hard a curve gap pulls) and every
   score carries ±30% jitter. A card scores on quality — `draftmancerRating`, the
-  tier the Draftmancer export rates by (see [exports.md](exports.md)) — times domain fit, curve fit and a signature multiplier.
-  Each rule answers something version 1 measurably did wrong, on 100 seeded
-  drafts of a realistic fixture in `check:draft`:
+  tier the Draftmancer export rates by (see [exports.md](exports.md)) — times
+  domain fit and curve fit. Each rule answers something version 1 measurably
+  did wrong, on 100 seeded drafts of a realistic fixture in `check:draft`:
+  - **Domains matter most: settle on three early and stick to them.** A deck
+    plays up to three domains ([riftbound.md](riftbound.md)), and a real
+    drafter builds two main ones with a light splash, so that is the shape the
+    bot aims for. It commits after two to four main cards (persona), or on
+    owning a legend, ranking domains by weight: a legend's count 3 each, and
+    the first 10 main picks count double. **Early picks are weighted because
+    they are choices** — late in each pack a bot is handed leftovers, and
+    counting those equally dragged it off the domains it had settled on. The
+    top two are the main pair, the third the splash. A card in the pair scores
+    full; one touching only the splash 0.45, halved once splash cards reach 20%
+    of main cards; one that would *start* a splash before one exists 0.3, so
+    the third domain is picked by what turns up rather than chased; anything
+    outside the three 0.06; colourless 0.9. Leaving its three domains by choice,
+    while the pack offered a card inside them, fell from 15% of picks to 2.5%;
+    the pair after pack 1 matching the final pair rose from 63% to 82%.
+    End-of-draft domain shares move less (main cards in the top two, 69% to
+    74%), because with 8 seats and 12-card packs the last picks of every pack
+    are no choice at all.
   - **One legend, then almost never another.** Version 1 chose a second legend
-    over another card type on offer about 20% of the time, burning a main slot;
-    version 2 about 4%. Seats ending with a legend rose from 81% to 98%.
-  - **Domains held loosely, then committed** — to the legend's once it has one,
-    else its top two by count after three to five main cards. Discipline stays
-    within 0.05 of version 1's, which is the threshold: quality and curve pull
-    against it, and that trade is intended.
-  - **Signatures need their champion.** An orphan signature, with neither the
-    champion's legend nor a champion unit in the pool, is scored near-worthless:
-    chosen over an alternative 15% of the time before, 4% after. The champion
-    is read from `tags`, because `champion` is null on every Signature card.
-    This follows the roadmap item, and **contradicts** the rule in
-    [riftbound.md](riftbound.md) that a signature is playable without its
-    champion — the multipliers are named constants, and setting them to 1
-    turns the heuristic off if the rule wins.
+    over another card type on offer about 23% of the time, burning a main slot;
+    version 2 about 2%. Seats ending with a legend rose from 79% to 98%. A
+    legend scores by how many of its domains sit in the main pair.
+  - **Signature cards get no special treatment**, because any deck can play
+    any of them ([riftbound.md](riftbound.md)).
   - **Noise, not randomness**: the same first pack across 40 seeds went three
     different ways, and the best-rated card was taken 32 times.
-  Thresholds sit on *voluntary* choices, because every card is drafted and so
-  end-of-draft legend and signature counts are forced by the pool.
+  Thresholds sit on *voluntary* choices where they can, because every card is
+  drafted and so end-of-draft counts are partly forced by the pool.
 - **Drafting is gated on viewing, not owning** — the point of sharing a cube.
   Sign-in is still required *for the bots*, because that draft is persisted to
   survive a refresh and a row has to belong to someone.
@@ -167,7 +176,7 @@ pool-only result. C adds the deck builder.
   *ids*; details come from `cards`, which cube edits don't touch. A card
   deleted from the database outright makes the draft unresumable, and it says so
   rather than dealing a hole. **Version-2 bots read card fields live**
-  (rarity, base printing, tags, cost), so a sync that changes one can change a
+  (rarity, base printing, domains, cost), so a sync that changes one can change a
   bot pick after the fact; `restoreDraftState` catches the replay throwing and
   says the draft can't be resumed rather than landing on `error.tsx`.
 - **The pool sits beneath the packs as a curve**, not beside them: piles by

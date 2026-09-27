@@ -33,11 +33,8 @@ export interface DraftCard {
   type: string;
   domains: string[];
   energyCost: number | null;
-  /** `Champion`, `Signature`, `Basic`, `Token` or null. */
-  supertype: string | null;
-  /** A unit's or legend's champion. Null on signatures, whose champion is a tag. */
+  /** A legend's champion, which rebuilds its full name on export. */
   champion: string | null;
-  tags: string[];
   rarity: string;
   /** The base printing's rarity, so a Showcase or Promo rates as what it is. */
   baseRarity: string | null;

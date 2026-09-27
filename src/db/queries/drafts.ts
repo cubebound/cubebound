@@ -53,10 +53,8 @@ const draftCardColumns = {
   type: cards.type,
   domains: cards.domains,
   energyCost: cards.energyCost,
-  supertype: cards.supertype,
-  /** Also rebuilds a legend's full name on export — see `deckListName`. */
+  /** Rebuilds a legend's full name on export — see `deckListName`. */
   champion: cards.champion,
-  tags: cards.tags,
   rarity: cards.rarity,
   baseRarity: baseCard.rarity,
 };

@@ -75,44 +75,77 @@ export function chooseBotPick(
  * config.ts), so changing a character of it changes drafts people already sat
  * in. `check:draft` pins it with a golden hash.
  *
- * Version 2 is still a heuristic and deliberately a little noisy. The loudest
- * complaint about Cube Cobra's bots is that they are *too* consistent, so each
- * seat gets a persona for the draft and every score carries jitter. What it
- * adds over version 1:
+ * **What matters most is settling on domains early and sticking to them.** A
+ * deck may use up to three domains (docs/riftbound.md), and a real drafter
+ * builds two main domains with a light splash of a third. So after its first
+ * few main cards a version-2 bot fixes a main pair and a splash, scores cards
+ * in the pair highest, a splash card well below that, and anything outside
+ * the three as almost worthless. Because the pair is recomputed from what it
+ * holds, and it holds mostly the pair, it does not wander.
  *
+ * Beyond that:
  *  - **Card quality**, from rarity through `draftmancerRating`, the same tier
  *    the Draftmancer export rates by, so the two can never disagree.
- *  - **Domains held loosely, then committed**: a bot drafts on quality for its
- *    first few main cards, then leans into its best two domains, or its
- *    legend's once it has one.
  *  - **A curve**: cost buckets it is short of score higher.
  *  - **One legend, not five**: a legend is taken eagerly until the bot has one,
- *    then almost never, so a main slot is not burned on a second.
- *  - **Signatures need their champion**: a signature card whose champion the
- *    bot has no legend or unit for is near-worthless to it.
+ *    then almost never, so a main slot is not burned on a second. A legend's
+ *    domains count extra toward the main pair.
+ *  - **Deliberately a little noisy.** The loudest complaint about Cube Cobra's
+ *    bots is that they are *too* consistent, so each seat gets a persona for
+ *    the draft and every score carries jitter.
+ *
+ * Signature cards get no special treatment: any deck can play any signature
+ * card (docs/riftbound.md).
  *
  * Every number below is a guess, named so it can be tuned in one place, and
- * `check:draft` measures v2 against v1 on the same packs.
+ * `check:draft` measures version 2 against version 1 on the same packs.
  * ======================================================================== */
 
 /** Legends and battlefields have no rarity tier worth reading; fixed bases. */
 const LEGEND_BASE = 2.5;
 const BATTLEFIELD_BASE = 1.5;
 /** A second legend is a burned main slot. */
-const LEGEND_ALREADY_OWNED = 0.05;
-/** Legend fit to committed domains, by how many of its domains match: 0, 1, 2. */
+const LEGEND_ALREADY_OWNED = 0.02;
+/** Legend fit to the main pair, by how many of its domains are in it: 0, 1, 2. */
 const LEGEND_FIT = [0.3, 0.7, 1.4] as const;
+/** An owned legend's domains count as this many main cards each. */
+const LEGEND_DOMAIN_WEIGHT = 3;
+/**
+ * The first main cards a seat takes count this much more toward its pair.
+ * Those are its choices; later in each pack a bot is often handed whatever is
+ * left, and weighting the early picks keeps those leftovers from dragging it
+ * off the domains it settled on. Order is available because a pool is kept
+ * in pick order.
+ */
+const EARLY_PICKS = 10;
+const EARLY_WEIGHT = 2;
 /** Battlefields past this many are worth little. */
 const BATTLEFIELD_CAP = 3;
 const BATTLEFIELD_PAST_CAP = 0.1;
 
-/** Domain fit for a main card once committed. */
-const FIT_ALL = 1;
-const FIT_PARTIAL = 0.3;
-const FIT_NONE = 0.1;
+/**
+ * Domain fit for a main card once the seat has committed.
+ *
+ * In the main pair: full value. Touching the splash, and nothing outside the
+ * three: worth taking over a weak pair card, not over a good one. Anything
+ * outside the three is a card the deck cannot play.
+ */
+const FIT_MAIN = 1;
+const FIT_SPLASH = 0.45;
+const FIT_OUTSIDE = 0.06;
 const FIT_COLORLESS = 0.9;
-/** With one committed domain, a card off it. */
-const FIT_SINGLE_OFF = 0.5;
+/**
+ * Before a splash exists, a card that would start one. Lower than a splash
+ * card proper, so the third domain is chosen by what turns up rather than
+ * chased.
+ */
+const FIT_NEW_SPLASH = 0.3;
+/**
+ * The splash stays light: past this share of the main cards, splash cards
+ * are worth half as much again.
+ */
+const SPLASH_SHARE = 0.2;
+const SPLASH_FULL = 0.5;
 
 /** Main cards held before the curve starts to matter. */
 const CURVE_FROM = 6;
@@ -121,23 +154,13 @@ const CURVE_TARGET = [0.3, 0.22, 0.2, 0.14, 0.14] as const;
 const CURVE_MIN = 0.7;
 const CURVE_MAX = 1.3;
 
-/**
- * Signature multipliers: the champion's legend owned, only a champion unit,
- * neither. docs/riftbound.md says a signature is playable without its
- * champion; the roadmap item says it is near-worthless without one. This
- * follows the roadmap, and setting all three to 1 turns the rule off.
- */
-const SIGNATURE_WITH_LEGEND = 1.2;
-const SIGNATURE_WITH_UNIT = 0.5;
-const SIGNATURE_ORPHAN = 0.15;
-
 /** Per-card noise, plus or minus 30%. */
 const JITTER = 0.3;
 
 export interface BotPersona {
   /** How much rarity matters to this seat: the rating is raised to this power. */
   rarityExp: number;
-  /** Main cards held before the seat commits to domains. */
+  /** Main cards held before the seat commits to domains: early, on purpose. */
   commitAt: number;
   /** How hard a curve gap pulls. */
   curveSlope: number;
@@ -151,7 +174,7 @@ export function botPersona(seed: string, seat: number): BotPersona {
   const rng = createRng(seed, "bot-v2-persona", seat);
   return {
     rarityExp: 0.7 + rng.next() * 0.6,
-    commitAt: 3 + rng.int(3),
+    commitAt: 2 + rng.int(3),
     curveSlope: 0.1 + rng.next() * 0.1,
   };
 }
@@ -171,14 +194,14 @@ export interface PoolSummary {
   mainCount: number;
   legends: number;
   battlefields: number;
-  /** The domains a committed seat is drafting; empty while it is still open. */
-  target: string[];
+  /** The two domains the seat is built on; empty until it commits. */
+  main: string[];
+  /** The third domain, lightly; null until one turns up after committing. */
+  splash: string | null;
+  /** Main cards touching the splash. */
+  splashCards: number;
   /** Main cards with a cost, per `curveBucket`. */
   curve: number[];
-  /** Champions this seat has a legend for, lower-cased. */
-  legendChampions: Set<string>;
-  /** Champions this seat has a champion unit for, lower-cased. */
-  unitChampions: Set<string>;
 }
 
 /**
@@ -190,19 +213,19 @@ export function summarisePool(pool: readonly DraftCard[], persona: BotPersona): 
     mainCount: 0,
     legends: 0,
     battlefields: 0,
-    target: [],
+    main: [],
+    splash: null,
+    splashCards: 0,
     curve: [0, 0, 0, 0, 0],
-    legendChampions: new Set(),
-    unitChampions: new Set(),
   };
-  const domainCounts = new Map<string, number>();
-  let legendDomains: string[] | null = null;
+  const weight = new Map<string, number>();
+  const add = (domain: string, by: number) => weight.set(domain, (weight.get(domain) ?? 0) + by);
 
   for (const card of pool) {
     if (isLegend(card)) {
+      // Only the first legend counts: a second is a card the bot did not want.
+      if (summary.legends === 0) for (const d of realDomains(card)) add(d, LEGEND_DOMAIN_WEIGHT);
       summary.legends += 1;
-      legendDomains ??= realDomains(card);
-      if (card.champion) summary.legendChampions.add(card.champion.toLowerCase());
       continue;
     }
     if (isBattlefield(card)) {
@@ -211,42 +234,49 @@ export function summarisePool(pool: readonly DraftCard[], persona: BotPersona): 
     }
     summary.mainCount += 1;
     if (card.energyCost !== null) summary.curve[curveBucket(card.energyCost)] += 1;
-    if (card.type === "Unit" && card.supertype === "Champion" && card.champion) {
-      summary.unitChampions.add(card.champion.toLowerCase());
-    }
-    for (const domain of realDomains(card)) {
-      domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1);
-    }
+    const w = summary.mainCount <= EARLY_PICKS ? EARLY_WEIGHT : 1;
+    for (const domain of realDomains(card)) add(domain, w);
   }
 
-  if (legendDomains && legendDomains.length > 0) {
-    // A legend decides the deck's domains outright.
-    summary.target = legendDomains.slice(0, MAX_BOT_DOMAINS);
-  } else if (summary.mainCount >= persona.commitAt) {
-    // Top two by count, ties in the canonical domain order, never Map order.
-    summary.target = DOMAINS.filter((domain) => (domainCounts.get(domain) ?? 0) > 0)
-      .sort((a, b) => (domainCounts.get(b) ?? 0) - (domainCounts.get(a) ?? 0))
-      .slice(0, MAX_BOT_DOMAINS);
+  if (summary.mainCount < persona.commitAt && summary.legends === 0) return summary;
+
+  // Ranked by weight, ties in the canonical domain order, never Map order.
+  const ranked = DOMAINS.filter((d) => (weight.get(d) ?? 0) > 0).sort(
+    (a, b) => (weight.get(b) ?? 0) - (weight.get(a) ?? 0),
+  );
+  summary.main = ranked.slice(0, 2);
+  summary.splash = ranked[2] ?? null;
+  if (summary.splash) {
+    const splash = summary.splash;
+    summary.splashCards = pool.filter(
+      (card) => !isLegend(card) && !isBattlefield(card) && realDomains(card).includes(splash),
+    ).length;
   }
   return summary;
 }
 
-function domainFit(card: DraftCard, target: readonly string[]): number {
-  if (target.length === 0) return 1;
+function domainFit(card: DraftCard, pool: PoolSummary): number {
+  if (pool.main.length === 0) return 1;
   const domains = realDomains(card);
   if (domains.length === 0) return FIT_COLORLESS;
-  const overlap = domains.filter((domain) => target.includes(domain)).length;
-  if (target.length === 1) return overlap > 0 ? FIT_ALL : FIT_SINGLE_OFF;
-  if (overlap === domains.length) return FIT_ALL;
-  return overlap > 0 ? FIT_PARTIAL : FIT_NONE;
+  if (domains.every((d) => pool.main.includes(d))) return FIT_MAIN;
+
+  const outside = domains.filter((d) => !pool.main.includes(d));
+  if (pool.splash === null) {
+    // One new domain could become the splash; two could not both.
+    return new Set(outside).size === 1 ? FIT_NEW_SPLASH : FIT_OUTSIDE;
+  }
+  if (!outside.every((d) => d === pool.splash)) return FIT_OUTSIDE;
+  const heavy = pool.splashCards >= SPLASH_SHARE * Math.max(pool.mainCount, 1);
+  return heavy ? FIT_SPLASH * SPLASH_FULL : FIT_SPLASH;
 }
 
 /** How much a card is worth to this seat, before noise. */
 export function scoreCard(card: DraftCard, pool: PoolSummary, persona: BotPersona): number {
   if (isLegend(card)) {
     if (pool.legends > 0) return LEGEND_BASE * LEGEND_ALREADY_OWNED;
-    if (pool.target.length === 0) return LEGEND_BASE;
-    const overlap = realDomains(card).filter((d) => pool.target.includes(d)).length;
+    if (pool.main.length === 0) return LEGEND_BASE;
+    const overlap = realDomains(card).filter((d) => pool.main.includes(d)).length;
     return LEGEND_BASE * LEGEND_FIT[Math.min(overlap, 2)];
   }
   if (isBattlefield(card)) {
@@ -255,21 +285,12 @@ export function scoreCard(card: DraftCard, pool: PoolSummary, persona: BotPerson
       : BATTLEFIELD_BASE;
   }
 
-  let score = draftmancerRating(card) ** persona.rarityExp * domainFit(card, pool.target);
+  let score = draftmancerRating(card) ** persona.rarityExp * domainFit(card, pool);
 
   if (card.energyCost !== null && pool.mainCount >= CURVE_FROM) {
     const bucket = curveBucket(card.energyCost);
     const deficit = CURVE_TARGET[bucket] * (pool.mainCount + 1) - pool.curve[bucket];
     score *= Math.min(CURVE_MAX, Math.max(CURVE_MIN, 1 + persona.curveSlope * deficit));
-  }
-
-  if (card.supertype === "Signature") {
-    // The champion is a tag, not the `champion` column, which is null on
-    // every signature card the sync has seen.
-    const tags = card.tags.map((tag) => tag.toLowerCase());
-    if (tags.some((tag) => pool.legendChampions.has(tag))) score *= SIGNATURE_WITH_LEGEND;
-    else if (tags.some((tag) => pool.unitChampions.has(tag))) score *= SIGNATURE_WITH_UNIT;
-    else score *= SIGNATURE_ORPHAN;
   }
 
   return score;
