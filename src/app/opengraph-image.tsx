@@ -9,13 +9,13 @@ export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 
 /** One card of the fan, portrait. A battlefield is turned upright inside it. */
-const CARD_W = 214;
-const CARD_H = 300;
+const CARD_W = 250;
+const CARD_H = 350;
 
 /** Left, centre, right: the same fan the home hero draws. */
 const FAN = [
-  { x: -190, y: 18, rotate: -10 },
-  { x: 190, y: 18, rotate: 10 },
+  { x: -175, y: 16, rotate: -10 },
+  { x: 175, y: 16, rotate: 10 },
   { x: 0, y: 0, rotate: 0 },
 ] as const;
 
@@ -82,9 +82,9 @@ export default async function Image() {
             style={{
               display: "flex",
               position: "relative",
-              width: CARD_W + 400,
+              width: CARD_W + 350,
               height: CARD_H + 30,
-              marginBottom: 28,
+              marginBottom: 14,
             }}
           >
             {FAN.map((place, i) => (
@@ -93,7 +93,7 @@ export default async function Image() {
                 style={{
                   display: "flex",
                   position: "absolute",
-                  left: 200 + place.x,
+                  left: 175 + place.x,
                   top: place.y,
                   width: CARD_W,
                   height: CARD_H,
@@ -143,7 +143,7 @@ export default async function Image() {
             cubebound<span style={{ color: OG.muted }}>.gg</span>
           </div>
         </div>
-        <div style={{ display: "flex", marginTop: 14, fontSize: 36, color: OG.text }}>
+        <div style={{ display: "flex", marginTop: 8, fontSize: 34, color: OG.text }}>
           Build, share and draft Riftbound cubes
         </div>
       </div>
