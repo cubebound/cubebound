@@ -77,9 +77,9 @@ export async function generateMetadata(): Promise<Metadata> {
       template: "%s · cubebound.gg",
     },
     description:
-      "Build a Riftbound cube from the full card pool, draft it against bots, " +
-      "and share it. A free cube builder and draft simulator for Riftbound, " +
-      "Riot's League of Legends TCG.",
+      "Build a Riftbound cube, share it, and draft it against bots or with friends on " +
+      "Draftmancer. It’s free, and you can export to Draftmancer without an " +
+      "account.",
     openGraph: {
       siteName: "cubebound.gg",
       type: "website",

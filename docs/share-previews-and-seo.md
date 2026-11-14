@@ -16,8 +16,17 @@
   it to anyone who guessed the URL, which is exactly what the page's 404
   prevents. Unlisted cubes *do* get their real preview: they are meant to be
   shared by link, and a link that previews as nothing defeats the point.
+- **The site-wide card draws the home hero's fan**: `loadHeroCards`, the same
+  daily picks ([discovery.md](discovery.md)), refetched through `cardShareImage`
+  because the hero's `src` is WebP. **It is three cards or none**, since a fan
+  of two reads as a mistake, and any failure (database, snapshot, CDN) degrades
+  to a text-only card with a large mark rather than a 500, which a scraper would
+  cache. **Everything that matters sits down the centre**, because Google's
+  result thumbnail is roughly a square centre crop of the `og:image`; the
+  tagline at full width is for the platforms that show all of it.
 - Previews carry `s-maxage=86400, stale-while-revalidate=604800`. Rendering one
-  costs a DB read plus a fetch of the cover art, and chat clients re-scrape.
+  costs a DB read plus a fetch of the cover art (three, for the site-wide fan),
+  and chat clients re-scrape.
 - **`metadataBase` is resolved per request** from `resolveSiteUrl`, the same
   helper the magic links use. Scrapers only fetch absolute `og:image` URLs, so a
   wrong base means no preview at all — and production, previews and localhost
@@ -94,8 +103,9 @@
   because the cube page and these pages both call it, and its canonical is bare
   like everything else. **It has no `opengraph-image`**, so a share falls back to
   the site-wide card: there is no cover art and nothing cube-specific to draw,
-  and a per-card render would cost a DB read and a card-art fetch every time a
-  chat client re-scraped one.
+  and a per-card render would cost a DB read and a card-art fetch for every card
+  page a chat client re-scraped, where every card page shares the one cached
+  site-wide render.
 - **Page titles carry the words people search, not just the brand.** The
   homepage default was `cubebound.gg`, which ranked for nothing because nobody
   searches a brand they have not heard of; it is now
