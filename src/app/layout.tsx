@@ -77,7 +77,7 @@ export async function generateMetadata(): Promise<Metadata> {
       template: "%s · cubebound.gg",
     },
     description:
-      "Build a cube, share it, and draft it against bots or with friends on " +
+      "Build a Riftbound cube, share it, and draft it against bots or with friends on " +
       "Draftmancer. It’s free, and you can export to Draftmancer without an " +
       "account.",
     openGraph: {
