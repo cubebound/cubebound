@@ -100,6 +100,14 @@ open it rather than trusting this.
     November 2026 ahead of moving to Vercel Pro. Merged `f9b9a4e`: a link in
     the footer, the account menu and under a finished draft's export, and
     nowhere else; see the tips bullet in [chrome-and-theme.md](chrome-and-theme.md).
+6h. ✅ Cut Supabase egress, added and pulled forward by the owner on 30 November
+    2026 after production went over the free plan's egress quota. Merged
+    `05a92f0`: cube pages hydrate from a card pool shared across instances, the
+    popularity snapshot is read once an hour for the whole site, and postgres-js
+    no longer reads `pg_type` per connection; see [page-speed.md](page-speed.md)
+    and the egress bullet in [monitoring.md](monitoring.md).
+6i. ✅ Next.js 16.4.6, out of order for the November 2026 security release.
+    Merged `a7d454a`.
 
 **Next**
 
