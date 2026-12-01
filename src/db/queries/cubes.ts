@@ -14,9 +14,10 @@ import {
 } from "../schema";
 import {
   browseColumns,
+  getBrowseCardsByIds,
+  getCardPool,
   realCard,
   retiredPrinting,
-  retiredSetCode,
   type BrowseCard,
 } from "./cards";
 import type { DraftmancerSourceCard } from "@/lib/draftmancer-export";
@@ -255,28 +256,42 @@ async function touchCube(cubeId: string): Promise<void> {
   await db.update(cubes).set({ updatedAt: new Date() }).where(eq(cubes.id, cubeId));
 }
 
+/**
+ * Every card in a cube, with its section and quantity, in set order.
+ *
+ * Only `cube_cards` is queried; the card details come from the shared card
+ * pool (`getCardPool`). Joining `cards` here was half of the project's
+ * Supabase egress, for data that changes only when a sync runs. A card the
+ * cached pool does not know yet was synced in after it filled, and is read
+ * directly rather than dropped; those few go last, in their own set order.
+ *
+ * Each row is a fresh object, because the pool is shared between requests
+ * and nothing may mutate it.
+ */
 export async function getCubeCards(cubeId: string): Promise<CubeCardRow[]> {
-  const rows = await db
-    .select({
-      ...browseColumns,
-      // Real printing count so the editor can show that alternates exist.
-      // Offered printings only, matching what the picker lists (`getPrintings`):
-      // a badge counting a retired promo would promise a printing nobody can
-      // pick. `retiredSetCode` over `alt.set_code`, because `retiredPrinting`
-      // is qualified as "cards" and would bind to the outer row (database.md).
-      printingCount: sql<number>`(
-        select count(*)::int from ${cards} alt
-         where alt.base_id = ${cards.baseId}
-           and not ${retiredSetCode(sql`alt.set_code`)}
-      )`,
-      section: cubeCards.section,
-      quantity: cubeCards.quantity,
+  const [held, pool] = await Promise.all([
+    db
+      .select({ cardId: cubeCards.cardId, section: cubeCards.section, quantity: cubeCards.quantity })
+      .from(cubeCards)
+      .where(eq(cubeCards.cubeId, cubeId)),
+    getCardPool(),
+  ]);
+
+  const missing = [...new Set(held.map((row) => row.cardId).filter((id) => !pool.byId.has(id)))];
+  const late = new Map(
+    (await getBrowseCardsByIds(missing)).map((card, index) => [card.id, { card, index }]),
+  );
+  const position = (id: string) =>
+    pool.order.get(id) ?? pool.order.size + (late.get(id)?.index ?? 0);
+
+  return held
+    .flatMap((row): CubeCardRow[] => {
+      const card = pool.byId.get(row.cardId) ?? late.get(row.cardId)?.card;
+      // cube_cards.card_id is a foreign key, so a card is always found; this
+      // only keeps the type honest.
+      return card ? [{ ...card, section: row.section, quantity: row.quantity }] : [];
     })
-    .from(cubeCards)
-    .innerJoin(cards, eq(cards.id, cubeCards.cardId))
-    .where(eq(cubeCards.cubeId, cubeId))
-    .orderBy(asc(cards.setCode), sql`length(${cards.collectorNo})`, asc(cards.collectorNo));
-  return rows as CubeCardRow[];
+    .sort((a, b) => position(a.id) - position(b.id));
 }
 
 /** Total copies, not distinct rows — a cube running four of a card holds four. */

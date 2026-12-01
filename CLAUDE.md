@@ -313,12 +313,12 @@ job.
 | `draftmancer.txt`, `deck-export.ts` | [docs/exports.md](docs/exports.md) |
 | `pack.png`, `src/lib/pack-image/` | [docs/crack-a-pack.md](docs/crack-a-pack.md) |
 | `opengraph-image`, robots, sitemap, canonicals, titles, `/privacy` | [docs/share-previews-and-seo.md](docs/share-previews-and-seo.md) |
-| Sentry, Vercel Analytics, free-tier headroom | [docs/monitoring.md](docs/monitoring.md) |
+| Sentry, Vercel Analytics, quota headroom, Supabase egress | [docs/monitoring.md](docs/monitoring.md) |
 | Sign-in, OAuth, `/welcome`, sessions, `middleware.ts` | [docs/auth.md](docs/auth.md) |
 | Admin, hide, suspend, delete an account | [docs/moderation.md](docs/moderation.md) |
 | The schema, a migration, a raw `sql` fragment | [docs/database.md](docs/database.md) |
 | Adding or changing a route | [docs/routes.md](docs/routes.md) |
-| Anything slow, a new query, a new `Promise.all` | [docs/page-speed.md](docs/page-speed.md) |
+| Anything slow, a new query, a new `Promise.all`, `sharedCache` | [docs/page-speed.md](docs/page-speed.md) |
 | A check script, CI, `.github/workflows/` | [docs/checks.md](docs/checks.md) |
 | Running the manual gate | [docs/gate-runbook.md](docs/gate-runbook.md) |
 | Dev vs production, migrations, branches | [docs/environments.md](docs/environments.md) |

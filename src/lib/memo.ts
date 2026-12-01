@@ -11,9 +11,12 @@
  * the read settles, failed or not, so one bad read never wedges later callers
  * onto a rejected promise.
  *
- * Deliberately an in-process memo rather than a framework cache: it needs no
- * revalidation story, cannot be wrong for longer than its TTL, and a cold
- * instance simply reads once.
+ * An in-process memo: it needs no revalidation story, cannot be wrong for
+ * longer than its TTL, and a cold instance simply reads once. A read that is
+ * large *and* identical everywhere also goes through `sharedCache`
+ * (`src/db/cache.ts`) behind this, so cold instances do not each pay for it in
+ * Supabase egress. This stays in front either way, because the shared cache
+ * does not share an in-flight read.
  *
  * The value is shared between requests, so **nothing may mutate it**. Callers
  * render it and nothing more.
@@ -35,7 +38,10 @@ export interface Memo<T> {
 export function memoize<T>(
   ttlMs: number,
   read: () => Promise<T>,
-  options: { cacheIf?: (value: T) => boolean; onStaleError?: (error: unknown) => void } = {},
+  options: {
+    cacheIf?: (value: T) => boolean;
+    onStaleError?: (error: unknown) => void;
+  } = {},
 ): Memo<T> {
   let stored: { at: number; value: T } | null = null;
   let inFlight: Promise<T> | null = null;

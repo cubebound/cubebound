@@ -34,10 +34,14 @@
   filter on, so a promo has no card page and no sitemap entry. The printing
   picker's lists, `getPrintingsForBases` and `getPrintings`, leave retired
   printings out (tokens need no such rule there, since they group only with
-  tokens), and `getCubeCards`' printing count does
-  the same so its badge never promises a printing nobody can pick; that
-  subquery applies `retiredSetCode` to `alt.set_code` because `retiredPrinting` is qualified
+  tokens), and the printing count `getCubeCards` returns does
+  the same so its badge never promises a printing nobody can pick. It comes
+  from `getCardPool`'s window count, or for a card synced in since the pool
+  filled from `getBrowseCardsByIds`, whose subquery applies `retiredSetCode` to
+  `alt.set_code` because `retiredPrinting` is qualified
   `"cards"` and would bind to the outer row ([database.md](database.md)).
+  `getCardPool` itself is unfiltered, tokens and retired printings included,
+  because it backs a by-id read.
   **`realCard` alone stays where a retired printing must still count as its
   card**: cloning copies what a cube holds, and popularity counts a cube's copy
   by the card it is. `getCardById` and `getCardsByIds` stay unfiltered for
@@ -77,14 +81,20 @@
   beside it. The values
   describe the card pool, so they only change when `sync-cards` runs and a new
   set appears within five minutes of a sync with nobody doing anything. It is
-  an in-process `memoize` rather than a framework cache deliberately: no
-  revalidation story to get wrong, and a cold instance simply reads once.
+  an in-process `memoize` only, deliberately **not** behind `sharedCache`
+  ([page-speed.md](page-speed.md)): its `cacheIf` guard below runs in the memo,
+  after a shared layer would already have stored a bad read for every instance
+  for hours. The result is small, so a cold instance reading it once costs
+  little egress.
 - **The unfiltered first page of `/cards` is memoised the same way and for the
   same reason** — it is the identical 60 rows for every visitor, on the page
   people land on, and it counts across the whole pool before returning any of
   them. **Only the opening views are cached**: no filter or page number, in
   printed order or most played (the two orders a page opens in), so at most
-  four entries and no way for a crafted querystring to grow the map. Anything else reads through. The cached object is
+  four entries and no way for a crafted querystring to grow the map. Anything else reads through.
+  They stay in-process only too, not behind `sharedCache`: the most-played page
+  is ordered by the popularity snapshot, which is already up to an hour old,
+  and a shared layer on top would stack the staleness. The cached object is
   shared between requests, so nothing may mutate it — callers render it and
   nothing more; if that changes, copy on read.
 - **A set's printed name comes from the stored raw payload**
@@ -219,7 +229,8 @@ only how those numbers reach a page.
   is the one worth having: the canonical spelling is the *only* one that
   resolves, so `/cards/Unit/Kaisa` 404s instead of becoming a second URL for one
   page. It costs a whole-pool read, `getCardIdentities`, memoised on
-  `CARD_POOL_TTL_MS` like the filter options and wrapped in `cache()` as
+  `CARD_POOL_TTL_MS` like the filter options, shared across instances behind
+  that for an hour ([page-speed.md](page-speed.md)), and wrapped in `cache()` as
   `loadCardIdentities` because the layout, the metadata and the page each ask
   for it. `check:printings` asserts those paths are unique across the pool and
   identical across a card's printings: a collision would make one of the pair

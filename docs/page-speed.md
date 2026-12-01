@@ -42,6 +42,11 @@ Two things dominate, and neither is the amount of data.
     `idle_timeout: 20` so a frozen instance hands its connections back, and
     `connect_timeout: 10` so exhaustion fails fast with a digest instead of
     hanging — a page that errors is far easier to diagnose than one that stalls.
+    It also sets `fetch_types: false`: by default postgres-js reads the whole
+    `pg_type` catalog on **every new connection** to learn the array types, and
+    with `idle_timeout` churning connections on purpose that was 129k catalog
+    reads and about a tenth of the project's Supabase egress. What that costs a
+    raw `sql` fragment returning an array is in [database.md](database.md).
   - Reproduced at the time with a throwaway load script — 40 concurrent
     requests to `/cards` plus a probe at `/explore`. Before: the slowest took
     45s. After: 5s. **That script is deliberately not in the repo**: see the
@@ -70,7 +75,49 @@ Two things dominate, and neither is the amount of data.
   awaitable in Next 16 and were each adding a hop. Asking who is signed in is
   another network call (GoTrue), and it does not depend on looking up the cube.
   `searchCubesPage` and `getFollowState` exist to collapse pairs of queries
-  that always travel together.
+  that always travel together. **That is latency only: egress is metered by
+  the byte.** Supabase's quota counts what every query returns, so a read that
+  is cheap in milliseconds can still be the expensive one; row count times row
+  width is the measure there, not time (how to find it is in
+  [monitoring.md](monitoring.md)).
+- **A large read that is identical for every visitor is cached in two layers:
+  `memoize` in-process, then `sharedCache` (`src/db/cache.ts`), then the
+  database.** An in-process memo pays its read once per *instance*, and Vercel
+  instances come and go all day, so whole-table reads memoised in-process were
+  paid thousands of times a month. They were most of what took the project over
+  its Supabase egress quota ([monitoring.md](monitoring.md)): `getCubeCards`
+  joining full card rows was about 45%, the popularity read about 20%, the
+  driver's `pg_type` lookup (above) about 10%, and the per-instance card-pool
+  memos about 10%. `sharedCache` wraps Next's `unstable_cache`, shared across
+  instances, so the read is paid about once per `revalidate` for the whole
+  site. The memo stays in front because the shared cache does not share an
+  in-flight read (the burst above). What it constrains:
+  - **Values are stored as JSON**, so Maps, Sets and Dates do not survive:
+    cache the raw rows and build any index in-process afterwards. That is why
+    the popularity layer stores the raw cube sets, not the summary.
+  - **An entry over 2 MB is silently not stored in production** and the
+    egress comes back with no error; `warnAboveBytes` sends a Sentry message
+    at 1.5 MB. The card pool is the one near it.
+  - **A stale entry is served while it refreshes in the background, and Next
+    swallows a failed refresh**, so a shared reader reports its own failures.
+    A memo in front that is handed a value older than its window should not
+    keep it (`cacheIf`), or a quiet spell stacks the two staleness windows.
+  - **The key must change when the value's shape does.** The cache outlives a
+    deploy, and Next keys on the callback's source text, which does not change
+    when a column list it spreads changes elsewhere.
+  - **Outside a Next server it reads directly** (`NEXT_RUNTIME` unset), so the
+    check scripts under tsx hit the database and a memo reset still means a
+    fresh read.
+  - It lives in `src/db/`, not beside `memoize` in `src/lib/memo.ts`, because
+    `src/lib/` holds modules the client imports.
+  **`getCubeCards` now queries `cube_cards` alone and hydrates from
+  `getCardPool()`**, every card row shared for six hours; a card id the cached
+  pool lacks was synced in after it filled, and is read directly and placed
+  last. The popularity snapshot ([discovery.md](discovery.md)) and
+  `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
+  **Not every memo should be**: what stays in-process only, and why, is in
+  card-browser.md. A new candidate is a read that is large, the same for
+  everyone, and tolerant of being hours old.
 - **The same rule applies to writes, and a loop of them is the easy way to
   forget it.** `commitImportAction` called `addCubeCard` once per line, and each
   call was an insert *plus* a `touchCube` — so a 426-line buylist paid 852

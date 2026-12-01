@@ -159,11 +159,30 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   `conditions()` survives the outer query joining `cube_cards` itself, because
   the subquery's own `from cube_cards` shadows the outer range variable while
   `cubes` still correlates outward. Worth knowing before adding a second join.
+  The `array_agg` is decoded with `.mapWith(cards.tags)`, and must stay that
+  way, for the reason in [database.md](database.md).
 - **An hour of TTL, against the card pool's five minutes.** These numbers
   describe what people have *built*, so they cannot be pinned to the sync the
   way the filter options are — but nothing on screen is wrong for being an hour
   behind, because a percentage over hundreds of cubes does not visibly move when
   one card is added.
+- **The hour belongs to the shared layer; each instance holds the summary for
+  five minutes in front of it.** The raw sets are read through `sharedCache`
+  ([page-speed.md](page-speed.md)), so the database pays for them about once an
+  hour for the whole site rather than once per cold instance, which made this
+  read a fifth of the project's Supabase egress. The raw sets are cached rather
+  than the summary because the summary holds Maps and pairings need each cube's
+  whole set. They include private cubes' card lists, which is server-side
+  storage never sent to a client, the same as the in-process snapshot always
+  was. They are stored with the time they were read, and the in-process memo's
+  `cacheIf` refuses to keep a value older than the hour: the shared cache
+  serves stale while it refreshes, so after a quiet spell it can hand back
+  something days old, which is used for that one request and not kept. **The
+  worst case is about an hour plus five minutes**, not two hours. The shared
+  reader reports its own failures to Sentry, because Next swallows a failed
+  background refresh. The entry carries the tag `card-popularity`, so it could
+  be cleared on demand, but nothing calls `revalidateTag`, for the reason in the
+  `resetCardPopularityMemo` bullet below.
 - **The shared in-flight promise is the point of the memo, not a refinement of
   it**, and it matters most here: this read scans every qualifying cube rather
   than a page of sixty. `memoize` provides it, for the reason in
@@ -191,7 +210,7 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   because the app has no event that should invalidate a statistic early and
   giving it one would mean deciding what does.
 - `loadCardPopularity` in `src/lib/cube-request.ts` wraps the whole thing in
-  `cache()`. The two layers answer different questions: the module memo decides
-  how *stale* the numbers may be across requests, and `cache()` decides how many
+  `cache()`. The layers answer different questions: the module memo and the
+  shared cache behind it decide how *stale* the numbers may be across requests, and `cache()` decides how many
   times a single render asks while the first await may not have resolved into
   the memo yet.

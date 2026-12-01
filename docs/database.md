@@ -63,6 +63,17 @@ add-nullable → backfill → set-not-null, never `ADD COLUMN NOT NULL`.
   same fragment through a query that joins `users`, worked fine. Write
   `"cubes"."id"`.
 
+- **A raw `sql` fragment that returns an array arrives as a string; decode it
+  with `.mapWith(<an array column>)`.** The driver runs with `fetch_types:
+  false` (why is in [page-speed.md](page-speed.md)), so it no longer knows the
+  array types and hands back a Postgres array literal such as
+  `{"ahri, alluring|Unit",…}`. Borrowing a `text[]` column's decoder parses it:
+  `readCubeCardSets` does `.mapWith(cards.tags)` on its `array_agg`. Nothing
+  throws without it. Code expecting an array iterates the string instead, and
+  for popularity that would have counted characters as cards and made every
+  percentage quietly wrong, which is why `check:pool` asserts the decoded keys.
+  Drizzle's own array columns parse the literal themselves and are unaffected.
+
 - **No two concurrent queries may share a result shape.** Production once
   rendered a rarity filter whose only option was **"966"** — the card count.
   `searchCards` aliased its count `value`, which is exactly what the rarity,

@@ -3,6 +3,7 @@ import { and, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from "driz
 import * as Sentry from "@sentry/nextjs";
 
 import { db } from "..";
+import { sharedCache } from "../cache";
 import { cards, cubeCards, cubeFollows, cubes, users } from "../schema";
 import { collapseKeyOf, realCard } from "./cards";
 import { cubeCoverImageSql, type CubeVisibility } from "./cubes";
@@ -332,13 +333,22 @@ const notBasicRune = sql`("cards"."supertype" is distinct from 'Basic')`;
  * the outer query now joins `cube_cards` itself: the subquery's own `from
  * cube_cards` shadows the outer range variable, while `cubes` still correlates
  * outward. Worth knowing before adding a second join here.
+ *
+ * **`keys` is decoded by `.mapWith(cards.tags)`, and must stay that way.** The
+ * driver no longer learns array types (`fetch_types: false`, src/db/index.ts),
+ * so `array_agg` arrives as a literal like `{"ahri, alluring|Unit",…}`.
+ * Borrowing a `text[]` column's decoder parses it either way. Without it nothing
+ * throws: `summarise` iterates the string, counts characters as cards, and
+ * every percentage on the site is quietly wrong. `check:pool` asserts it.
  */
 export async function readCubeCardSets(): Promise<CubeCardSet[]> {
   return db
     .select({
       cubeId: cubes.id,
       ownerId: cubes.ownerId,
-      keys: sql<string[]>`array_agg(distinct ${collapseKeyOf(cards.name, cards.type)})`,
+      keys: sql<string[]>`array_agg(distinct ${collapseKeyOf(cards.name, cards.type)})`.mapWith(
+        cards.tags,
+      ),
     })
     .from(cubes)
     .innerJoin(users, eq(users.id, cubes.ownerId))
@@ -363,8 +373,39 @@ export async function readCubeCardSets(): Promise<CubeCardSet[]> {
  * whole-table read, and nothing on screen is wrong for being an hour behind:
  * a percentage over hundreds of cubes does not visibly move when one card is
  * added. A new card's first appearance shows up within the hour.
+ *
+ * The hour is the **shared** layer's: one database read per hour for the whole
+ * site. Each instance then holds the summary for `POPULARITY_LOCAL_TTL_MS`, so
+ * the worst case is the hour plus five minutes, not two hours.
  */
 const POPULARITY_TTL_MS = 60 * 60_000;
+const POPULARITY_LOCAL_TTL_MS = 5 * 60_000;
+
+/**
+ * The raw sets, shared across instances (`sharedCache`, src/db/cache.ts).
+ *
+ * This read was a fifth of the project's Supabase egress while it was only
+ * memoised in-process: up to a megabyte, paid by every cold instance. The raw
+ * sets are cached rather than the summary because the summary holds Maps,
+ * which JSON does not keep, and pairings need each cube's whole set.
+ *
+ * It holds private cubes' card lists. That is server-side storage, never sent
+ * to a client, the same as the in-process snapshot always was.
+ *
+ * Errors are reported here because Next swallows a failed background refresh.
+ */
+const readSharedCardSets = sharedCache(
+  async () => {
+    try {
+      return { readAt: Date.now(), sets: await readCubeCardSets() };
+    } catch (error) {
+      Sentry.captureException(error);
+      throw error;
+    }
+  },
+  ["card-popularity", "v1"],
+  { revalidate: POPULARITY_TTL_MS / 1000, tags: ["card-popularity"], warnAboveBytes: 1_500_000 },
+);
 
 /**
  * How often every card is cubed, memoised, with concurrent callers sharing one
@@ -384,11 +425,20 @@ const POPULARITY_TTL_MS = 60 * 60_000;
  * matching `getFilterOptions`: a silent zero here would render "In 0% of cubes"
  * under every card, which is a wrong statement rather than a missing one.
  * Callers that would rather degrade than fail (`sitemap.ts`) catch it themselves.
+ *
+ * In front of the shared layer, which does not share an in-flight read. A
+ * value the shared cache hands back already older than its hour (it serves
+ * stale while it refreshes, so after a quiet spell that can be days) is used
+ * for that request but not kept, so the next request picks up the refresh.
  */
 const popularityMemo = memoize(
-  POPULARITY_TTL_MS,
-  async () => summarise(await readCubeCardSets()),
+  POPULARITY_LOCAL_TTL_MS,
+  async () => {
+    const { readAt, sets } = await readSharedCardSets();
+    return { readAt, snapshot: summarise(sets) };
+  },
   {
+    cacheIf: (value) => Date.now() - value.readAt < POPULARITY_TTL_MS,
     onStaleError: (error) => {
       Sentry.captureException(error);
       console.error("card popularity refresh failed; serving the previous snapshot", error);
@@ -396,8 +446,8 @@ const popularityMemo = memoize(
   },
 );
 
-export function getCardPopularity(): Promise<PopularitySnapshot> {
-  return popularityMemo.get();
+export async function getCardPopularity(): Promise<PopularitySnapshot> {
+  return (await popularityMemo.get()).snapshot;
 }
 
 /**

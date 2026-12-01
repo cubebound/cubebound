@@ -152,6 +152,40 @@ try {
       "fires the whole-table read once per request in flight",
   );
 
+  // ---- arrays still decode without the driver's type lookup -------------
+  // `fetch_types: false` (src/db/index.ts) means a raw `sql` array arrives as a
+  // literal string. `summarise` would then iterate characters, and every key in
+  // the snapshot would be one letter: nothing throws, every percentage is
+  // wrong. A decoded key always reads `name|Type`. Uses the snapshot and the
+  // page already read above, so this costs no query.
+  expect(
+    /\bfetch_types:\s*false\b/.test(source),
+    "src/db/index.ts must set `fetch_types: false`: postgres-js otherwise reads the " +
+      "pg_type catalog on every new connection, which was a tenth of Supabase egress",
+  );
+  const keys = [...concurrent[0].byKey.keys()];
+  expect(
+    keys.length > 0 && keys.every((key) => /.\|[A-Z][a-z]+$/.test(key)),
+    `popularity keys are not \`name|Type\` (first: ${JSON.stringify(keys.slice(0, 3))}): ` +
+      "readCubeCardSets' array_agg is not being decoded; it needs .mapWith(<an array column>)",
+  );
+  const page = await searchCards({});
+  expect(
+    page.cards.length > 0 && page.cards.every((card) => Array.isArray(card.domains)),
+    "card.domains came back as something other than an array: Drizzle's array columns " +
+      "must still decode with fetch_types off",
+  );
+
+  // ---- the big reads are shared across instances ------------------------
+  // In-process memos alone cost every cold Vercel instance its own whole-table
+  // read, which took the project over its Supabase egress quota in November
+  // 2026. These two were most of it.
+  const discoverySource = readFileSync("src/db/queries/discovery.ts", "utf8");
+  expect(
+    /sharedCache\([\s\S]{0,200}readCubeCardSets\(\)/.test(discoverySource),
+    "readCubeCardSets must be read through sharedCache (src/db/cache.ts)",
+  );
+
   // ---- a bad read is never cached --------------------------------------
   // Production once served a rarity filter whose only option was "966" — the
   // card count, which the count query aliased `value`, exactly the shape the
@@ -183,6 +217,11 @@ try {
     );
   }
   expect(
+    /sharedCache\(\s*readCardPool\b/.test(cardsSource),
+    "the card pool must be read through sharedCache (src/db/cache.ts): getCubeCards " +
+      "hydrates from it, and per-instance reads of it were half of Supabase egress",
+  );
+  expect(
     cardsSource.includes("looksLikeFilterOptions"),
     "getFilterOptions must validate before memoising, or one bad read sticks " +
       "for the whole TTL",
@@ -200,7 +239,13 @@ try {
       `popularity ${popularityCold}ms then ${popularityWarm}ms and shared in flight`,
   );
 } catch (error) {
-  failures.push(`check crashed: ${(error as Error).stack ?? (error as Error).message}`);
+  // Drizzle wraps a database error as "Failed query: …" and keeps the real one
+  // in `cause`, which is the only part that says what went wrong.
+  const cause = (error as Error).cause;
+  failures.push(
+    `check crashed: ${(error as Error).message.slice(0, 200)}` +
+      (cause ? `\n   cause: ${String((cause as Error).message ?? cause)}` : ""),
+  );
 }
 
 if (failures.length > 0) {

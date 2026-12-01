@@ -17,13 +17,14 @@
  *   8. a card's "commonly cubed with" page 404s with a real **status** rather
  *      than a soft 404, and the sitemap and the page agree about which exist
  *
- * **On (8) and the one-hour memo.** The popularity snapshot is memoised for an
- * hour *per process*, so this script's own view of which cards clear the owner
- * floor can be up to an hour out of step with the running dev server's. The
- * eligible page it tests is therefore read out of the server's own
- * `/sitemap.xml` rather than computed here: the two then cannot disagree,
- * whatever either memo is holding. If (8) fails right after seeding cubes,
- * restart `npm run dev` before looking for a bug.
+ * **On (8) and the one-hour cache.** The dev server holds the popularity
+ * snapshot for up to an hour (in Next's data cache, which it keeps on disk), so
+ * this script's own view of which cards clear the owner floor can be out of
+ * step with the server's. The eligible page it tests is therefore read out of
+ * the server's own `/sitemap.xml` rather than computed here: the sitemap and
+ * the card page read the same cache, so they cannot disagree. If (8) fails
+ * right after seeding cubes, delete `.next/cache/fetch-cache` and restart
+ * `npm run dev` before looking for a bug; a restart alone no longer clears it.
  *
  * Prerequisite: npm run dev. Creates throwaway accounts and deletes them again.
  *

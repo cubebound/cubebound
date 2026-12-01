@@ -54,12 +54,18 @@ moderator role beyond it yet.
   than counting cubes for itself (see [discovery.md](discovery.md)), and
   `check:moderation` asserts it end to end: a private cube at the floor counts,
   hiding it or suspending its owner stops it counting, and un-doing either
-  restores it. **In production that takes up to an hour, not an instant:** the
-  numbers come from a per-instance memo with an hour's TTL, and nothing a
-  moderator does clears it. The check resets the memo itself, so it proves the
-  exclusion but not the timing. Clearing it on a moderation action would mean
-  reaching every warm Vercel instance, which is a lot of machinery for a
-  percentage nobody can trace back to a cube.
+  restores it. **In production that takes as long as the popularity cache
+  holds, not an instant:** the numbers come from a cache shared across
+  instances with a memo per instance in front of it (the layering and its worst
+  case are in [discovery.md](discovery.md)), and nothing a moderator does
+  clears either.
+  The check runs outside Next, where there is no shared layer, and resets the
+  memo itself, so it proves the exclusion but not the timing. The shared entry
+  is tagged, so a moderation action *could* clear it with `revalidateTag`, but
+  each warm instance's memo would still hold its copy for up to five minutes,
+  and deciding that a moderation action is an event that invalidates a
+  statistic is a choice not yet made, for a percentage nobody can trace back
+  to a cube.
 - **`moderation_log` is outside every cascade.** `actor_id` sets null and
   `target_id` is deliberately not a foreign key, because the record has to
   outlive both the moderator and the thing acted on; `snapshot` is the only
