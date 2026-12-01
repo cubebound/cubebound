@@ -17,6 +17,7 @@ import {
 import * as Sentry from "@sentry/nextjs";
 
 import { db } from "..";
+import { sharedCache } from "../cache";
 import { cards } from "../schema";
 import {
   CARD_TYPE_ORDER,
@@ -970,22 +971,119 @@ export interface CardIdentity {
  * and `getRepresentativeCardsByKeys` below are the fifth and sixth queries
  * collapsing printings; see printings.md.
  */
-const identitiesMemo = memoize(CARD_POOL_TTL_MS, async (): Promise<CardIdentity[]> =>
-  db
-    .selectDistinctOn([collapseKey], {
-      key: sql<string>`${collapseKey}`.as("collapse_key"),
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      champion: cards.champion,
-    })
-    .from(cards)
-    .where(offeredCard)
-    .orderBy(collapseKey, ...canonicalFirst),
+const identitiesMemo = memoize(
+  CARD_POOL_TTL_MS,
+  // Shared across instances for Supabase egress (see `getCardPool`). An hour,
+  // not the pool's six: a card synced in has no page until this refreshes, and
+  // a crawler that meets the 404 meanwhile is told the card does not exist.
+  sharedCache(
+    async (): Promise<CardIdentity[]> =>
+      db
+        .selectDistinctOn([collapseKey], {
+          key: sql<string>`${collapseKey}`.as("collapse_key"),
+          id: cards.id,
+          name: cards.name,
+          type: cards.type,
+          champion: cards.champion,
+        })
+        .from(cards)
+        .where(offeredCard)
+        .orderBy(collapseKey, ...canonicalFirst),
+    ["card-identities", "v1"],
+    { revalidate: 60 * 60, tags: ["card-pool"] },
+  ),
 );
 
 export function getCardIdentities(): Promise<CardIdentity[]> {
   return identitiesMemo.get();
+}
+
+/** Every card row, indexed, for hydrating a cube's card list. See `getCardPool`. */
+export interface CardPool {
+  byId: ReadonlyMap<string, BrowseCard>;
+  /** Position in the pool's order, which is the order a cube's cards come in. */
+  order: ReadonlyMap<string, number>;
+}
+
+/**
+ * Every card row, whatever its status, with `printingCount` worked out.
+ *
+ * **This is what a cube page reads its card details from**, instead of joining
+ * `cards` per request. That join was the largest line in the project's
+ * Supabase egress, about half of it: every view of a 400-card cube shipped
+ * 400 full rows of rules text and image URLs from the database, when the
+ * card pool changes only when `sync-cards` runs. Now a cube page queries
+ * `cube_cards` alone and looks the rest up here.
+ *
+ * - **Unfiltered on purpose.** It backs a by-id read, and a token or retired
+ *   promo already sitting in a cube must still be drawn (card-browser.md).
+ * - `printingCount` counts offered printings only, matching what the picker
+ *   lists (`getPrintings`): a badge counting a retired promo would promise a
+ *   printing nobody can pick. It binds `retiredSetCode` like everything else.
+ * - Ordered by set and collector number, which is the order `getCubeCards`
+ *   has always returned. Callers sort by `order`, never by comparing strings
+ *   in JS, whose collation is not Postgres's.
+ * - **Shared across instances for six hours** (`sharedCache`), then memoised
+ *   in-process on the card-pool TTL. A production sync reaches cube pages
+ *   within that, and a card synced in since is read directly by
+ *   `getCubeCards`, so it never goes missing. About 1.2 MB as JSON against
+ *   the cache's 2 MB limit; `warnAboveBytes` reports before a few more sets
+ *   tip it over, at which point it would stop being cached, silently.
+ */
+async function readCardPool(): Promise<BrowseCard[]> {
+  const rows = await db
+    .select({
+      ...browseColumns,
+      printingCount: sql<number>`(count(*) filter (where not ${retiredSetCode(cards.setCode)})
+        over (partition by ${cards.baseId}))::int`,
+    })
+    .from(cards)
+    .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
+  return rows as BrowseCard[];
+}
+
+const readSharedCardPool = sharedCache(
+  readCardPool,
+  // The cache can outlive a deploy; a change to the columns must not be
+  // served rows of the old shape.
+  ["card-pool", Object.keys(browseColumns).join(","), "v1"],
+  { revalidate: 6 * 60 * 60, tags: ["card-pool"], warnAboveBytes: 1_500_000 },
+);
+
+const cardPoolMemo = memoize(CARD_POOL_TTL_MS, async (): Promise<CardPool> => {
+  const rows = await readSharedCardPool();
+  return {
+    byId: new Map(rows.map((row) => [row.id, row])),
+    order: new Map(rows.map((row, index) => [row.id, index])),
+  };
+});
+
+export function getCardPool(): Promise<CardPool> {
+  return cardPoolMemo.get();
+}
+
+/**
+ * Cards by id with the same columns as the pool, read directly. For the cards
+ * a cube holds that the cached pool predates: a sync added them after it
+ * filled. Few rows, so the correlated count is affordable here.
+ */
+export async function getBrowseCardsByIds(ids: string[]): Promise<BrowseCard[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({
+      ...browseColumns,
+      // `retiredSetCode` over `alt.set_code`, because `retiredPrinting` is
+      // qualified as "cards" and would bind to the outer row (database.md).
+      printingCount: sql<number>`(
+        select count(*)::int from ${cards} alt
+         where alt.base_id = ${cards.baseId}
+           and not ${retiredSetCode(sql`alt.set_code`)}
+      )`,
+    })
+    .from(cards)
+    .where(inArray(cards.id, ids))
+    .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
+  return rows as BrowseCard[];
 }
 
 /**

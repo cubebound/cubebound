@@ -43,23 +43,36 @@
   error. `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` are still unset,
   so stack traces are minified — those three additionally get readable ones, and
   **`SENTRY_AUTH_TOKEN` is a real secret**, unlike the DSN.
-- **The site runs on free tiers with no payment method on Vercel**, so there is
-  no bill to cap and **"set a spend cap" is not the control** — an earlier
-  version of these docs said it was, repeatedly, and it was wrong. Exceeding
-  Hobby limits degrades or pauses the project rather than charging anything, so
-  the goal is staying inside them: keep per-request query counts low (see [page-speed.md](page-speed.md)), keep card images on Riot's CDN, keep crawlers off URL variants (`robots.ts`, see [share-previews-and-seo.md](share-previews-and-seo.md)), and check Vercel → Usage and
+- **What going over a limit does depends on the plan, so check which plan a
+  service is on (its billing page) before choosing the control.** On a free
+  plan there is no bill to cap and **"set a spend cap" is not the control** —
+  an earlier version of these docs said it was, repeatedly, while both services
+  were on free plans, and it was wrong. Exceeding a free plan's limits degrades,
+  restricts or pauses the project rather than charging anything, so the goal
+  there is staying inside them. On a paid plan, usage past what is included is
+  billed, and spend management is the control. Either way the levers are the
+  same: keep per-request query counts low (see [page-speed.md](page-speed.md)), keep card images on Riot's CDN, keep crawlers off URL variants (`robots.ts`, see [share-previews-and-seo.md](share-previews-and-seo.md)), and check Vercel → Usage and
   Supabase → Usage for actual headroom rather than guessing.
-- **Fluid Active CPU is the Vercel limit that binds**: 4 CPU-hours on Hobby,
-  over a **rolling 30-day window**, not a billing cycle. Going over pauses the
-  project, and it stays paused until enough old usage ages out of the window, so
-  there is no reset date to wait for. It came within 10% of that on 3 October
-  2026 with traffic flat day to day, which is why a slow climb here is a
-  warning and not noise.
+- **On Vercel's Hobby plan, Fluid Active CPU was the limit that bound**: 4
+  CPU-hours over a **rolling 30-day window**, not a billing cycle. Going over
+  pauses a Hobby project, and it stays paused until enough old usage ages out
+  of the window, so there is no reset date to wait for. It came within 10% of
+  that on 3 October 2026 with traffic flat day to day, which is why a slow
+  climb here is a warning and not noise, on any plan.
 - **Look under Usage → Fluid Active CPU, and use its Type tab.** That splits
   middleware from functions, which is the first question to answer: at that
   alert, middleware was 49% of the total. Per-route CPU needs Observability
-  Plus, which is Pro-only, so on Hobby the Type and Runtime tabs are the
-  resolution there is.
+  Plus, an add-on not available on Hobby; without it the Type and Runtime tabs
+  are the resolution there is.
+- **Supabase egress is a metered quota, and it is the one that has been
+  exceeded.** The free plan's 5 GB a cycle was overrun in November 2026 (5.9
+  GB), and going over a free quota ends in the project being restricted after a
+  grace period. Almost all of it was "Shared Pooler Egress": query results sent
+  to Vercel. **Find the cause under Supabase Reports / Observability → Query
+  Performance, sorted by rows processed, and weigh each line by how wide its
+  rows are, not by time.** A fast query returning full card rows to every cold
+  instance outweighs a slow one returning a count. What was fixed, and the shared
+  cache that fixed it, is in [page-speed.md](page-speed.md).
 - **Middleware runs on every non-static request bar the crawler files,
   prefetches included**, so a
   cost added there is multiplied by all traffic, including crawlers and the

@@ -129,6 +129,15 @@ correction that lands through the sync (a fixed adapter mapping, a
 `--force` re-map) has to be run again against production, and is not carried
 across by deploying.
 
+**A production sync does not reach every page at once.** Cube pages read card
+details from a pool shared across instances for six hours
+([page-speed.md](page-speed.md)), so a corrected field shows on them within
+about six hours plus one stale read while it refreshes; a card added by the
+sync is read directly and shows at once. Card identities, which decide whether
+a card page exists, are shared for an hour, so a newly synced card's page can
+404 for up to that long. If either must clear sooner, purge the data cache in
+Vercel. Dev keeps the same cache on disk (see [local-dev.md](local-dev.md)).
+
 - Card sync entry point lives in `scripts/sync-cards.ts`, idempotent, diffs by card id against the stored raw payload, safe to re-run. New sets ship every ~3 months — the sync must handle unknown fields gracefully (hence the `data` jsonb column).
 - **After changing an adapter's mapping, run `npm run sync-cards -- --force`.** The diff compares stored raw payloads, so a mapping fix leaves every row looking unchanged and silently never lands — a corrected `champion` field once reported "1288 unchanged". `--force` rewrites every row from the current mapping. **Run `--dry-run` first**: a change to *names* would reshuffle `base_id` grouping and needs review, a change to other fields does not. **Run it against each environment separately** — card data is synced per project, not copied, so a fix applied to dev is not carried to production by deploying.
 - **`--dry-run` fetches, maps and reports, and writes nothing.** It compares

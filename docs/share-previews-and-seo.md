@@ -47,7 +47,7 @@
 - **`robots.ts` also disallows URL variants and the tool routes under a cube,
   to save compute rather than to hide anything.** Every route is dynamic, so
   each variant a crawler fetches is a full render plus a middleware invocation
-  against the Hobby CPU limit ([monitoring.md](monitoring.md)), and the
+  against the Vercel CPU budget ([monitoring.md](monitoring.md)), and the
   canonical below already makes the bare path the one indexed. The variants
   are a cube's `?tab=` and `?view=`, `/cards` and `/explore` with any query,
   and a profile's `?q=` and `?page=`; the tool routes are draft (which covers
