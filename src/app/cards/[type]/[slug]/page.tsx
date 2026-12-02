@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { getRepresentativeCardsByKeys } from "@/db/queries/cards";
+import { getRepresentativeCards } from "@/db/queries/cards";
 import { collapseIdentityKey } from "@/lib/card-ids";
 import {
   cardPageName,
@@ -73,8 +73,9 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
   const rows = commonlyCubedWith(snapshot, key);
 
   // The twenty-five rows actually rendered, as full cards: each opens the
-  // detail box, which needs everything the browser's does.
-  const paired = await getRepresentativeCardsByKeys(rows.map((row) => row.key));
+  // detail box, which needs everything the browser's does. From the shared
+  // card pool, not a query: this page is rendered thousands of times a day.
+  const paired = await getRepresentativeCards(rows.map((row) => row.key));
   const byKey = new Map(paired.map((entry) => [collapseIdentityKey(entry), entry]));
   // A key with no printing behind it would mean the snapshot and the card pool
   // disagree, which `check:printings` exists to prevent. Dropping the row is

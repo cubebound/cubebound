@@ -33,7 +33,12 @@ import {
   REGIONS,
   sortByCanonical,
 } from "@/lib/riftbound";
-import { RETIRED_SETS, TOKEN_ID_PATTERN } from "@/lib/card-ids";
+import {
+  RETIRED_SETS,
+  TOKEN_ID_PATTERN,
+  collapseIdentityKey,
+  isOfferedCard,
+} from "@/lib/card-ids";
 import { memoize, type Memo } from "@/lib/memo";
 
 export const PAGE_SIZE = 60;
@@ -968,7 +973,7 @@ export interface CardIdentity {
  * Collapsed by the same rule as the browser, so a treatment printing does not
  * get a second identity, and the representative is the plainest printing — the
  * name on the page is "Nine-Tailed Fox", never "Nine-Tailed Fox (Metal)". This
- * and `getRepresentativeCardsByKeys` below are the fifth and sixth queries
+ * and `readRepresentativeCardsByKeys` below are the fifth and sixth queries
  * collapsing printings; see printings.md.
  */
 const identitiesMemo = memoize(
@@ -998,11 +1003,19 @@ export function getCardIdentities(): Promise<CardIdentity[]> {
   return identitiesMemo.get();
 }
 
-/** Every card row, indexed, for hydrating a cube's card list. See `getCardPool`. */
+/**
+ * Every card row, indexed, for hydrating a cube's card list and a card page's
+ * pairing rows. See `getCardPool`. Shared between requests: never mutate.
+ */
 export interface CardPool {
   byId: ReadonlyMap<string, BrowseCard>;
   /** Position in the pool's order, which is the order a cube's cards come in. */
   order: ReadonlyMap<string, number>;
+  /**
+   * The representative printing of each offered card, by collapse key: the
+   * row `readRepresentativeCardsByKeys` would pick. See `pickRepresentatives`.
+   */
+  representativeByKey: ReadonlyMap<string, BrowseCard>;
 }
 
 /**
@@ -1050,16 +1063,63 @@ const readSharedCardPool = sharedCache(
   { revalidate: 6 * 60 * 60, tags: ["card-pool"], warnAboveBytes: 1_500_000 },
 );
 
+/** Mirrors the first term of `canonicalFirst`: a name ending in a treatment. */
+const TREATMENT_SUFFIX = /\([^()]*\)\s*$/;
+
+/**
+ * `distinct on (collapseKey) … where offeredCard order by canonicalFirst`,
+ * over the pool in JS. The pool arrives sorted by `canonicalFirst`'s last four
+ * terms in Postgres's own collation, so a row replaces the kept one only when
+ * it ranks strictly better on the first two; ties go to the earlier row, as
+ * `distinct on` gives them. No strings are compared here, which is what keeps
+ * it from drifting from the SQL (`check:pool` asserts the two agree).
+ */
+function pickRepresentatives(rows: readonly BrowseCard[]): Map<string, BrowseCard> {
+  const best = new Map<string, { row: BrowseCard; rank: number }>();
+  for (const row of rows) {
+    if (!isOfferedCard(row)) continue;
+    const rank = (TREATMENT_SUFFIX.test(row.name) ? 2 : 0) + (row.rarity === "Showcase" ? 1 : 0);
+    const key = collapseIdentityKey(row);
+    const kept = best.get(key);
+    if (!kept || rank < kept.rank) best.set(key, { row, rank });
+  }
+  return new Map([...best].map(([key, { row }]) => [key, row]));
+}
+
 const cardPoolMemo = memoize(CARD_POOL_TTL_MS, async (): Promise<CardPool> => {
   const rows = await readSharedCardPool();
   return {
     byId: new Map(rows.map((row) => [row.id, row])),
     order: new Map(rows.map((row, index) => [row.id, index])),
+    representativeByKey: pickRepresentatives(rows),
   };
 });
 
 export function getCardPool(): Promise<CardPool> {
   return cardPoolMemo.get();
+}
+
+/**
+ * The representative printing of each of the given cards, in the order given,
+ * from the shared pool. **This is what a card page's pairing rows read.** It
+ * was a query per render, about 7,350 a day of 25 full rows each, and the
+ * largest line in Supabase egress once cube pages moved onto the pool. A key
+ * the pool does not hold (a card synced in since it filled) is read directly.
+ */
+export async function getRepresentativeCards(keys: string[]): Promise<BrowseCard[]> {
+  if (keys.length === 0) return [];
+  const pool = await getCardPool();
+  const missing = keys.filter((key) => !pool.representativeByKey.has(key));
+  const fetched = new Map(
+    (await readRepresentativeCardsByKeys(missing)).map((card) => [
+      collapseIdentityKey(card),
+      card,
+    ]),
+  );
+  return keys.flatMap((key) => {
+    const card = pool.representativeByKey.get(key) ?? fetched.get(key);
+    return card ? [card] : [];
+  });
 }
 
 /**
@@ -1095,8 +1155,11 @@ export async function getBrowseCardsByIds(ids: string[]): Promise<BrowseCard[]> 
  * At most twenty-five rows, so the width is affordable. A query rather than a
  * second pass over `getCardIdentities`, whose five columns cannot draw a card.
  * `printingCount` is computed before the collapse, as the browser does.
+ *
+ * **Read directly only as `getRepresentativeCards`' fallback**, for keys the
+ * shared pool predates, and by `check:pool` to prove the pool's pick matches.
  */
-export async function getRepresentativeCardsByKeys(keys: string[]): Promise<BrowseCard[]> {
+export async function readRepresentativeCardsByKeys(keys: string[]): Promise<BrowseCard[]> {
   if (keys.length === 0) return [];
   return db
     .selectDistinctOn([collapseKey], { ...browseColumns, printingCount: printingCountByBase })

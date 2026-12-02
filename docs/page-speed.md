@@ -63,7 +63,7 @@ Two things dominate, and neither is the amount of data.
     failed immediately afterwards. A gate step that breaks the next gate step is
     worse than none, and it was measuring the free tier's capacity as much as
     the code. What actually needs guarding is that nobody removes the pool
-    bounds or the memos, and both are checkable in six reads. **If you do
+    bounds or the memos, and both are checkable in a few reads. **If you do
     want to load-test by hand, check `select 1` before believing a failure**:
     slow means the environment, fast means the code.
 
@@ -113,7 +113,10 @@ Two things dominate, and neither is the amount of data.
   **`getCubeCards` now queries `cube_cards` alone and hydrates from
   `getCardPool()`**, every card row shared for six hours; a card id the cached
   pool lacks was synced in after it filled, and is read directly and placed
-  last. The popularity snapshot ([discovery.md](discovery.md)) and
+  last. **A card page's pairing rows come from the pool too**, through
+  `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
+  times a day, they were the largest egress line left once cube pages moved.
+  The popularity snapshot ([discovery.md](discovery.md)) and
   `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
   **Not every memo should be**: what stays in-process only, and why, is in
   card-browser.md. A new candidate is a read that is large, the same for
@@ -172,9 +175,9 @@ Two things dominate, and neither is the amount of data.
   `CardPrinting` is its own interface rather than `Pick<BrowseCard, …>` so that
   spreading the wide list back in has to be a decision rather than an autocomplete.
   A card page's pairing table is the deliberate exception:
-  `getRepresentativeCardsByKeys` spreads `browseColumns` for its
-  at-most-twenty-five rows, because each row opens the detail box and a card
-  there *is* being shown.
+  its at-most-twenty-five rows are full `browseColumns` rows from the card
+  pool, because each row opens the detail box and a card there *is* being
+  shown.
 - **None of that data is ever server-rendered.** The detail modal lives behind
   `useState(null)` in `cube-sections.tsx`, so `detailFooter` — the only consumer
   of `printingsByBase` — never runs during SSR. Verified with 40 cards that all
