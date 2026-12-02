@@ -108,6 +108,10 @@ open it rather than trusting this.
     and the egress bullet in [monitoring.md](monitoring.md).
 6i. ✅ Next.js 16.4.6, out of order for the November 2026 security release.
     Merged `a7d454a`.
+6j. ✅ Card pages read their pairing rows from the shared card pool, a
+    follow-up to 6h added by the owner on 2 December 2026, after the first
+    day's numbers showed card pages had become the largest egress line.
+    Merged `897beec`; see [page-speed.md](page-speed.md).
 
 **Next**
 
