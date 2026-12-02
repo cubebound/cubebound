@@ -30,8 +30,8 @@
   (why the promos are retired but kept is in [printings.md](printings.md)), and
   it is what `buildWhere`, `quickSearchCards`, every `readFilterOptions` branch
   (so no OPP, PR or JDG set option and no `Promo` rarity), `getImportCatalog`,
-  the starter lists, `getCardIdentities` and `getRepresentativeCardsByKeys`
-  filter on, so a promo has no card page and no sitemap entry. The printing
+  the starter lists, `getCardIdentities` and the card page's representative
+  printings (`pickRepresentatives`, `readRepresentativeCardsByKeys`) filter on, so a promo has no card page and no sitemap entry. The printing
   picker's lists, `getPrintingsForBases` and `getPrintings`, leave retired
   printings out (tokens need no such rule there, since they group only with
   tokens), and the printing count `getCubeCards` returns does
@@ -204,7 +204,7 @@ only how those numbers reach a page.
   image and the name both open `CardDetail`, with its own popularity line, so a
   reader can judge a card without leaving the page; the arrow in the last column
   goes to that card's own page and is drawn only when it clears the owner floor.
-  That is why `getRepresentativeCardsByKeys` returns full `BrowseCard`s rather
+  That is why `getRepresentativeCards` returns full `BrowseCard`s rather
   than a narrow row: the box shows rules text and full art, and fetching them on
   click would put a spinner where the reader is already waiting.
 - **The "With {card}" and "Overall" dials are filled from the rounded label,

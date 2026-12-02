@@ -35,7 +35,7 @@
 - **The fix is in the six queries that collapse printings, and nowhere else**:
   `searchCards`, `quickSearchCards`, `getSetStarterCards`, which builds "one of each card
   from a set" for a new cube (`getStarterSets` counts by the same key),
-  `getCardIdentities` and `getRepresentativeCardsByKeys`, which are the pool a
+  `getCardIdentities` and `readRepresentativeCardsByKeys`, which are the pool a
   card page's URL is resolved against and the rows that page renders
   ([card-browser.md](card-browser.md)), and
   `readCubeCardSets` in `discovery.ts`, so a cube running two printings of a
@@ -47,7 +47,12 @@
   `collapseKeyOf(nameCol, typeCol)` rather than closing over `cards`: a rule
   this fiddly restated in a second file is a rule that will drift. `collapseKey`
   is that function applied to `cards`, and is the only form `queries/cards.ts`
-  itself uses.
+  itself uses. **The one sanctioned restatement is `pickRepresentatives`**: a
+  card page picks its rows in JS over the shared card pool rather than querying
+  per render ([page-speed.md](page-speed.md)), and `readRepresentativeCardsByKeys`
+  survives only as its fallback for a card the pool predates. It compares no
+  strings, leaning on the pool's Postgres order for the tail of the sort, and
+  `check:pool` asserts it picks the SQL's printing and count for every card.
   Deliberately: `base_id` is stored and read by the printing picker, the
   contents switcher, the swap guard, the import catalog and the Draftmancer
   rarity resolution, so rewriting it is a re-sync per environment, run before

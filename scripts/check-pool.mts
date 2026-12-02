@@ -20,13 +20,20 @@
  * guarding: the regression to prevent is someone removing the pool bounds or
  * the memo, and both of those are checkable directly and deterministically.
  *
- * Needs a database for the memo assertions, but issues six reads, not 240.
+ * Needs a database for the memo assertions, but issues nine reads, not 240.
  *
  *   npm run check:pool
  */
 import { readFileSync } from "node:fs";
 
-import { getFilterOptions, searchCards } from "../src/db/queries/cards";
+import {
+  getCardIdentities,
+  getCardPool,
+  getFilterOptions,
+  readRepresentativeCardsByKeys,
+  searchCards,
+} from "../src/db/queries/cards";
+import { collapseIdentityKey } from "../src/lib/card-ids";
 import { getCardPopularity, resetCardPopularityMemo } from "../src/db/queries/discovery";
 
 const failures: string[] = [];
@@ -221,6 +228,45 @@ try {
     "the card pool must be read through sharedCache (src/db/cache.ts): getCubeCards " +
       "hydrates from it, and per-instance reads of it were half of Supabase egress",
   );
+  // The card page's pairing rows: a query per render was the largest egress
+  // line left once cube pages moved onto the pool (~7,350 calls a day).
+  const cardPageSource = readFileSync("src/app/cards/[type]/[slug]/page.tsx", "utf8");
+  expect(
+    /\bgetRepresentativeCards\(/.test(cardPageSource) &&
+      !/readRepresentativeCardsByKeys/.test(cardPageSource),
+    "the card page must read its pairing rows with getRepresentativeCards (the shared " +
+      "card pool), not a query per render",
+  );
+
+  // ...and the pool's pick must be the row the SQL would pick. The JS pass in
+  // `pickRepresentatives` and the SQL `distinct on … canonicalFirst` are two
+  // definitions of one rule; this is the assertion that they agree, on every
+  // offered card, including the printing count each tile shows.
+  const identityKeys = (await getCardIdentities()).map((identity) => identity.key);
+  const pool = await getCardPool();
+  const fromSql = new Map(
+    (await readRepresentativeCardsByKeys(identityKeys)).map((card) => [
+      collapseIdentityKey(card),
+      card,
+    ]),
+  );
+  const disagree = identityKeys.filter((key) => {
+    const a = pool.representativeByKey.get(key);
+    const b = fromSql.get(key);
+    return !a || !b || a.id !== b.id || a.printingCount !== b.printingCount;
+  });
+  expect(
+    identityKeys.length > 0 && disagree.length === 0,
+    `the pool's representative printing differs from the SQL's for ${disagree.length} ` +
+      `card(s), first ${JSON.stringify(disagree.slice(0, 3))}: pickRepresentatives in ` +
+      "cards.ts has drifted from canonicalFirst / offeredCard",
+  );
+  expect(
+    pool.representativeByKey.size === identityKeys.length,
+    `the pool holds ${pool.representativeByKey.size} representatives but there are ` +
+      `${identityKeys.length} card identities: one side is collapsing or filtering differently`,
+  );
+
   expect(
     cardsSource.includes("looksLikeFilterOptions"),
     "getFilterOptions must validate before memoising, or one bad read sticks " +
