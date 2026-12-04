@@ -112,6 +112,11 @@ open it rather than trusting this.
     follow-up to 6h added by the owner on 2 December 2026, after the first
     day's numbers showed card pages had become the largest egress line.
     Merged `897beec`; see [page-speed.md](page-speed.md).
+6k. ✅ The popularity read runs about once an hour again, a follow-up to 6h
+    added by the owner on 4 December 2026 after production showed it running
+    about 85 times a day: a snapshot past its hour is held for 30 seconds
+    instead of refused, and each real read is logged. Merged `43d672d`;
+    see [discovery.md](discovery.md) and [monitoring.md](monitoring.md).
 
 **Next**
 
