@@ -100,8 +100,20 @@ Two things dominate, and neither is the amount of data.
     at 1.5 MB. The card pool is the one near it.
   - **A stale entry is served while it refreshes in the background, and Next
     swallows a failed refresh**, so a shared reader reports its own failures.
-    A memo in front that is handed a value older than its window should not
-    keep it (`cacheIf`), or a quiet spell stacks the two staleness windows.
+    **That refresh is deduped per request, not per instance**
+    (`workStore.pendingRevalidates`), so until it lands every request that
+    reaches the shared layer starts its own database read. A memo in front
+    that is handed a value older than its window should keep it briefly
+    (`ttlFor`), not refuse it with `cacheIf`: refusing it is what multiplied
+    the popularity read, and keeping it the full window stacks the two
+    staleness windows.
+  - **`revalidatePath` expires shared entries too.** `unstable_cache` passes
+    the request's implicit path tags as soft tags, so `revalidatePath(p)`
+    expires entries read under `p`, and `revalidatePath('/', 'layout')`
+    (sign-out, username claim, account deletion, the moderation actions)
+    expires every one, the card pool and popularity included. Whether that
+    reaches other instances depends on Vercel's cache handler, so nothing
+    relies on it.
   - **The key must change when the value's shape does.** The cache outlives a
     deploy, and Next keys on the callback's source text, which does not change
     when a column list it spreads changes elsewhere.

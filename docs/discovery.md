@@ -175,14 +175,20 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   whole set. They include private cubes' card lists, which is server-side
   storage never sent to a client, the same as the in-process snapshot always
   was. They are stored with the time they were read, and the in-process memo's
-  `cacheIf` refuses to keep a value older than the hour: the shared cache
+  `ttlFor` keeps a value already older than the hour for thirty seconds
+  (`POPULARITY_STALE_RETRY_MS`) instead of five minutes: the shared cache
   serves stale while it refreshes, so after a quiet spell it can hand back
-  something days old, which is used for that one request and not kept. **The
-  worst case is about an hour plus five minutes**, not two hours. The shared
-  reader reports its own failures to Sentry, because Next swallows a failed
-  background refresh. The entry carries the tag `card-popularity`, so it could
-  be cleared on demand, but nothing calls `revalidateTag`, for the reason in the
-  `resetCardPopularityMemo` bullet below.
+  something days old. **It used to refuse such a value outright**
+  (`cacheIf`), and that sent every request back to the shared layer, each one
+  starting its own database read until the refresh landed, for the reason in
+  [page-speed.md](page-speed.md): production ran this read about 85 times a
+  day, not 24. **The worst case is about an hour plus five minutes** (plus up
+  to thirty seconds), not two hours. The shared reader reports its own failures
+  to Sentry, because Next swallows a failed background refresh, and logs each
+  real database read ([monitoring.md](monitoring.md)). The entry carries the
+  tag `card-popularity`, but nothing calls `revalidateTag`, for the reason in
+  the `resetCardPopularityMemo` bullet below; a `revalidatePath` can still
+  expire it ([page-speed.md](page-speed.md)).
 - **The shared in-flight promise is the point of the memo, not a refinement of
   it**, and it matters most here: this read scans every qualifying cube rather
   than a page of sixty. `memoize` provides it, for the reason in

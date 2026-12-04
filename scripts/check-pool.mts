@@ -34,6 +34,7 @@ import {
   searchCards,
 } from "../src/db/queries/cards";
 import { collapseIdentityKey } from "../src/lib/card-ids";
+import { memoize } from "../src/lib/memo";
 import { getCardPopularity, resetCardPopularityMemo } from "../src/db/queries/discovery";
 
 const failures: string[] = [];
@@ -157,6 +158,37 @@ try {
     "six concurrent getCardPopularity() calls from cold returned more than one " +
       "snapshot object — the in-flight promise must be shared, or a cold instance " +
       "fires the whole-table read once per request in flight",
+  );
+
+  // ---- a stale shared snapshot is held briefly, not refused --------------
+  // Refusing it sent every request back to the shared layer, and each started
+  // its own database read until the refresh landed: ~85 reads a day in
+  // production against the 24 the hour promises. Pure: a counting reader and a
+  // stubbed clock, no database.
+  {
+    const realNow = Date.now;
+    let now = 1_000_000;
+    Date.now = () => now;
+    try {
+      let reads = 0;
+      const memo = memoize(5 * 60_000, async () => ++reads, { ttlFor: () => 30_000 });
+      await memo.get();
+      now += 20_000;
+      await memo.get();
+      expect(reads === 1, `a value with ttlFor 30s was re-read after 20s (${reads} reads)`);
+      now += 15_000;
+      await memo.get();
+      expect(reads === 2, `a value with ttlFor 30s was not re-read after 35s (${reads} reads)`);
+    } finally {
+      Date.now = realNow;
+    }
+  }
+  const popularitySource = readFileSync("src/db/queries/discovery.ts", "utf8");
+  expect(
+    !/cacheIf:\s*\(value\)\s*=>\s*Date\.now\(\)\s*-\s*value\.readAt/.test(popularitySource) &&
+      /ttlFor:[\s\S]{0,200}POPULARITY_STALE_RETRY_MS/.test(popularitySource),
+    "popularityMemo must hold a stale shared snapshot for POPULARITY_STALE_RETRY_MS via " +
+      "ttlFor, not refuse it with cacheIf: refusing it multiplied the database reads",
   );
 
   // ---- arrays still decode without the driver's type lookup -------------

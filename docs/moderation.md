@@ -57,15 +57,15 @@ moderator role beyond it yet.
   restores it. **In production that takes as long as the popularity cache
   holds, not an instant:** the numbers come from a cache shared across
   instances with a memo per instance in front of it (the layering and its worst
-  case are in [discovery.md](discovery.md)), and nothing a moderator does
-  clears either.
+  case are in [discovery.md](discovery.md)). A moderation action's
+  `revalidatePath('/', 'layout')` does expire the shared entry as a side
+  effect ([page-speed.md](page-speed.md)), but that is not relied on, and each
+  warm instance's memo still holds its copy for up to five minutes.
   The check runs outside Next, where there is no shared layer, and resets the
-  memo itself, so it proves the exclusion but not the timing. The shared entry
-  is tagged, so a moderation action *could* clear it with `revalidateTag`, but
-  each warm instance's memo would still hold its copy for up to five minutes,
-  and deciding that a moderation action is an event that invalidates a
-  statistic is a choice not yet made, for a percentage nobody can trace back
-  to a cube.
+  memo itself, so it proves the exclusion but not the timing. Clearing the
+  statistic deliberately on a moderation action, with `revalidateTag` and the
+  memo, is a choice not yet made, for a percentage nobody can trace back to a
+  cube.
 - **`moderation_log` is outside every cascade.** `actor_id` sets null and
   `target_id` is deliberately not a foreign key, because the record has to
   outlive both the moderator and the thing acted on; `snapshot` is the only
