@@ -24,6 +24,11 @@
  * - `cacheIf` decides whether a successful read is kept. A read it rejects is
  *   still returned to the callers that waited on it, just not stored, so the
  *   next request reads again.
+ * - `ttlFor` gives a kept value its own lifetime instead of `ttlMs`. For a value
+ *   that should be refreshed soon but not on every request: a stale entry from
+ *   `sharedCache` refused outright sent every request back through it, and each
+ *   of those started its own database read until a refresh landed, because
+ *   Next dedupes a background refresh per request, not per instance.
  * - `onStaleError` makes a failed *refresh* serve the last good value instead
  *   of throwing, and is told the error so it can be reported (a caught error
  *   never reaches `onRequestError`). With no earlier value, the read throws
@@ -40,6 +45,7 @@ export function memoize<T>(
   read: () => Promise<T>,
   options: {
     cacheIf?: (value: T) => boolean;
+    ttlFor?: (value: T) => number;
     onStaleError?: (error: unknown) => void;
   } = {},
 ): Memo<T> {
@@ -48,7 +54,10 @@ export function memoize<T>(
 
   return {
     get() {
-      if (stored && Date.now() - stored.at < ttlMs) return Promise.resolve(stored.value);
+      if (stored) {
+        const lifetime = options.ttlFor ? options.ttlFor(stored.value) : ttlMs;
+        if (Date.now() - stored.at < lifetime) return Promise.resolve(stored.value);
+      }
       if (inFlight) return inFlight;
 
       inFlight = (async () => {

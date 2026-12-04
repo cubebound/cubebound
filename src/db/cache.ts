@@ -25,6 +25,10 @@ import { unstable_cache } from "next/cache";
  * - A stale entry is served at once and refreshed in the background, and a
  *   failed background refresh is swallowed by Next. `read` must report its own
  *   failures if they are to reach Sentry.
+ * - That refresh is deduped per request (`workStore.pendingRevalidates`), not
+ *   per instance: until it lands, every request that reaches this layer starts
+ *   its own `read`. A memo in front should hold a stale value briefly
+ *   (`ttlFor`), not refuse it.
  *
  * **Outside a Next server it reads directly.** `unstable_cache` throws without
  * Next's incremental cache, and the check scripts call these readers under

@@ -73,6 +73,13 @@
   rows are, not by time.** A fast query returning full card rows to every cold
   instance outweighs a slow one returning a count. What was fixed, and the shared
   cache that fixed it, is in [page-speed.md](page-speed.md).
+- **Each real popularity read logs `card popularity: reading every cube's
+  card set from the database`**, so Vercel's runtime logs show when and under
+  which path it ran, which `pg_stat_statements` cannot. Expect about one an
+  hour. Reads clustered just after the hour mean per-instance copies of the
+  refresh; reads on `/edit` or other mutating paths mean `revalidatePath` soft
+  tags expiring the entry; a burst at each deploy means the cache key churned
+  ([page-speed.md](page-speed.md) has all three).
 - **Middleware runs on every non-static request bar the crawler files,
   prefetches included**, so a
   cost added there is multiplied by all traffic, including crawlers and the

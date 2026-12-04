@@ -374,12 +374,14 @@ export async function readCubeCardSets(): Promise<CubeCardSet[]> {
  * a percentage over hundreds of cubes does not visibly move when one card is
  * added. A new card's first appearance shows up within the hour.
  *
- * The hour is the **shared** layer's: one database read per hour for the whole
- * site. Each instance then holds the summary for `POPULARITY_LOCAL_TTL_MS`, so
- * the worst case is the hour plus five minutes, not two hours.
+ * The hour is the **shared** layer's. Each instance then holds the summary for
+ * `POPULARITY_LOCAL_TTL_MS`, so the worst case is the hour plus five minutes,
+ * not two hours. A summary the shared layer hands back already past its hour
+ * is held for `POPULARITY_STALE_RETRY_MS` only (see `popularityMemo`).
  */
 const POPULARITY_TTL_MS = 60 * 60_000;
 const POPULARITY_LOCAL_TTL_MS = 5 * 60_000;
+const POPULARITY_STALE_RETRY_MS = 30_000;
 
 /**
  * The raw sets, shared across instances (`sharedCache`, src/db/cache.ts).
@@ -393,10 +395,14 @@ const POPULARITY_LOCAL_TTL_MS = 5 * 60_000;
  * to a client, the same as the in-process snapshot always was.
  *
  * Errors are reported here because Next swallows a failed background refresh.
+ *
+ * The log line runs only on a real database read, so Vercel's runtime logs
+ * count them, with the path and time that triggered each (monitoring.md).
  */
 const readSharedCardSets = sharedCache(
   async () => {
     try {
+      console.info("card popularity: reading every cube's card set from the database");
       return { readAt: Date.now(), sets: await readCubeCardSets() };
     } catch (error) {
       Sentry.captureException(error);
@@ -428,8 +434,11 @@ const readSharedCardSets = sharedCache(
  *
  * In front of the shared layer, which does not share an in-flight read. A
  * value the shared cache hands back already older than its hour (it serves
- * stale while it refreshes, so after a quiet spell that can be days) is used
- * for that request but not kept, so the next request picks up the refresh.
+ * stale while it refreshes, so after a quiet spell that can be days) is kept
+ * for thirty seconds, not five minutes, so the refresh is picked up promptly.
+ * It used to be not kept at all, which sent every request back to the shared
+ * layer, and each of those started its own database read until the refresh
+ * landed: the read ran about 85 times a day in production, not 24.
  */
 const popularityMemo = memoize(
   POPULARITY_LOCAL_TTL_MS,
@@ -438,7 +447,10 @@ const popularityMemo = memoize(
     return { readAt, snapshot: summarise(sets) };
   },
   {
-    cacheIf: (value) => Date.now() - value.readAt < POPULARITY_TTL_MS,
+    ttlFor: (value) =>
+      Date.now() - value.readAt < POPULARITY_TTL_MS
+        ? POPULARITY_LOCAL_TTL_MS
+        : POPULARITY_STALE_RETRY_MS,
     onStaleError: (error) => {
       Sentry.captureException(error);
       console.error("card popularity refresh failed; serving the previous snapshot", error);
