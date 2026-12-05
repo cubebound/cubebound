@@ -28,8 +28,10 @@
   Cube Cobra keeps names readable at every width. Squeezing all of them onto
   one row was tried and fails on real data: a cube spanning 18 domain
   combinations left each column ~63px, truncating names to about six
-  characters. The tier is read through `useSyncExternalStore` so the value
-  stays out of render-time state and the server still gets a defined snapshot.
+  characters. **The tiers are CSS breakpoints** (`COLUMN_GRID`: 768 and 1024
+  are exactly `md` and `lg`), not a width read in JavaScript. Read in
+  JavaScript, the server had to guess a width, guessed desktop, and every phone
+  drew six columns and then snapped to three on hydration, on the default view.
   **The widest tier is six because there are six domains:** on desktop they
   share the first row edge to edge, and Colorless and the pair columns wrap
   beneath. In Main those hold a handful of cards, since two-domain cards are
@@ -99,7 +101,11 @@
   for density, which is its whole point, but "which card is that" then costs a
   click into the modal. `CardHoverPreview` gives the picture back without
   giving up the density, and keyboard focus shows it too, anchored to the row
-  since there is no cursor. It is positioned `fixed`, not absolute: the columns
+  since there is no cursor. **Its position lives in a small store inside
+  `useCardPreview`, not in the caller's state**: it changes on every mouse
+  move, and as state in the cube table it re-rendered the whole table per
+  pixel, regrouping every column of a 500-card Main to move one image, so the
+  preview lagged and the page janked. Only `CardHoverPreview` subscribes. It is positioned `fixed`, not absolute: the columns
   and cost cells it floats over have their own overflow and stacking contexts
   and would clip it. Near the right edge it flips to the other side of the
   cursor and it is clamped vertically, so a row at the bottom of a long cube

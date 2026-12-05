@@ -544,7 +544,7 @@ function PanelBody({
     <>
       {/* Rendered once for the whole panel, and `fixed`, so the drawer's own
           overflow cannot clip it. */}
-      <CardHoverPreview target={preview.target} />
+      <CardHoverPreview preview={preview} />
 
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">Edit</h2>

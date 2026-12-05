@@ -1,6 +1,5 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 
 import CardHoverPreview, {
   useCardPreview,
@@ -36,35 +35,8 @@ import { COLORLESS, DOMAIN_COLORS } from "@/lib/riftbound";
  * legends — wrap beneath them rather than each narrowing every domain column.
  * Six at 1024px is about 150px a column, which a card name survives.
  */
-const COLUMN_TIERS = [
-  { from: 1024, columns: 6 },
-  { from: 768, columns: 4 },
-  { from: 0, columns: 3 },
-] as const;
+const COLUMN_GRID = "grid-cols-3 md:grid-cols-4 lg:grid-cols-6";
 
-function maxColumnsFor(width: number): number {
-  return COLUMN_TIERS.find((tier) => width >= tier.from)?.columns ?? 3;
-}
-
-function subscribeToWidth(onChange: () => void): () => void {
-  window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
-}
-
-/**
- * Read through `useSyncExternalStore` rather than an effect: it keeps the value
- * out of render-time state (which the compiler lint rejects) and gives the
- * server a defined snapshot instead of a hydration mismatch.
- */
-function useMaxColumns(): number {
-  return useSyncExternalStore(
-    subscribeToWidth,
-    () => maxColumnsFor(window.innerWidth),
-    // Widest tier on the server: desktop is the common case, so this is the
-    // layout least likely to visibly correct itself after hydration.
-    () => 6,
-  );
-}
 
 /**
  * Type subgroups inside a domain column, so the main section reads
@@ -244,7 +216,6 @@ export default function CubeTable({
    *  mixes types; the others are single-type already. */
   groupByType?: boolean;
 }) {
-  const maxColumns = useMaxColumns();
   const preview = useCardPreview();
 
   // column -> subgroup -> cost -> cards. Non-main sections use a single
@@ -286,11 +257,16 @@ export default function CubeTable({
   // Fury's width. That replaced a `columns × 11rem` cap, which kept short
   // sections from stretching but also stopped Main at ~700px on a tablet or
   // mid-width desktop and left the rest of the page empty.
-  const gridTemplateColumns = `repeat(${maxColumns}, minmax(0, 1fr))`;
+  //
+  // The tiers are CSS breakpoints, not a width read in JavaScript (768 and
+  // 1024 are exactly `md` and `lg`). Read in JavaScript, the server had to
+  // guess a width, guessed desktop, and every phone drew six columns and then
+  // snapped to three on hydration, on the default view. `grid-cols-N` is
+  // `repeat(N, minmax(0, 1fr))`, the same tracks as before.
 
   return (
     <div>
-      <div className="grid gap-3" style={{ gridTemplateColumns }}>
+      <div className={`grid gap-3 ${COLUMN_GRID}`}>
         {present.map((column) => {
           const bySubgroup = columns.get(column)!;
           const allCards = [...bySubgroup.values()].flatMap((byCost) =>
@@ -357,7 +333,7 @@ export default function CubeTable({
           );
         })}
       </div>
-      <CardHoverPreview target={preview.target} />
+      <CardHoverPreview preview={preview} />
     </div>
   );
 }
