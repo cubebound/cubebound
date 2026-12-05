@@ -111,3 +111,10 @@ matters most — handing back code that does not compile. Lint stays with CI and
 Analytics queries, which is the other half of the usage picture `stats` cannot see:
 which pages people actually open. **Both need `/mcp` run once interactively to
 authenticate** — that cannot be done from a non-interactive session.
+
+**Traffic and event totals come from the Vercel MCP in the main session**:
+`aggregate_pageviews`, `count_events` and `aggregate_events` on project
+`cubebound` (the export events are listed in [monitoring.md](monitoring.md)).
+**`data` cannot answer them.** It has no MCP tools, and its read-only guarantee
+is the database role's credentials, which says nothing about an OAuth session to
+Vercel; widening it is the owner's call, not one to make while doing something else.

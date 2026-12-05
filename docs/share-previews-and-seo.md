@@ -124,7 +124,9 @@
   page states the count in prose ("we set five
   kinds of cookie"), so **adding one is a two-line edit there, in the same
   commit**; "analytics"
-  is the Vercel Analytics component in the root layout; and its deletion
+  is the Vercel Analytics component in the root layout plus the export events
+  [monitoring.md](monitoring.md) lists, whose every property the page names;
+  and its deletion
   section points at the self-serve button on `/settings` and names the one
   record that survives a deletion. Dishonesty is that page's only real failure
   mode: promising a button that does not exist, building one it never mentions,

@@ -193,6 +193,10 @@ the bots smart; C adds the deck builder.
   format has no notion of a sideboard, so appending one would present cards the
   drafter cut as part of the deck. Runes are absent because they are not
   drafted, and the panel says so.
+  **A successful clipboard write records `export_deck_list`** with the board
+  ([monitoring.md](monitoring.md)). It is client-side because the copy never
+  reaches the server, so it undercounts: an ad blocker drops it, and so does a
+  copy made by hand from the textarea fallback.
 - **Drafts are kept as drafts.** `/drafts` lists every draft the user has sat
   in, and `?draft={id}` on the draft route reopens one — a draft holds the
   packs it was dealt, every pick in order and the main/side split, none of

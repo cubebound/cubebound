@@ -156,6 +156,10 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   with itself. The helper answers with either the resolved request or the
   `Response` to send instead, so a caller that skips the failure branch has no
   cube to read.
+- **A served `draftmancer.txt` records `export_draftmancer`**, through
+  `recordExport` in the same file, called after the file is built. Why it is
+  server-side, its properties and why none names the cube are in
+  [monitoring.md](monitoring.md).
 - **The export lives on the draft screen, as one of three tabs over one settings
   form, and it is the one that opens.** `/cube/{username}/{slug}/draft?new=1`
   leads with **Export to Draftmancer**, then **Draft against bots**, then

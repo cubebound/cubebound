@@ -16,8 +16,8 @@ import { resolveSiteUrl } from "@/lib/site-url";
  *
  * **The second group is URL variants, disallowed to save compute rather than
  * to hide anything.** Every route is dynamic, so each URL a crawler fetches is
- * a full server render plus a proxy invocation, and those are what the Hobby
- * plan's CPU limit counts. A cube page has a `?tab=` and `?view=` variant per
+ * a full server render plus a proxy invocation, and those are what Vercel's
+ * Fluid Active CPU usage counts. A cube page has a `?tab=` and `?view=` variant per
  * tab, `/cards` has every filter combination, and the listings page through
  * `?q=`/`?page=`. Each already declares its bare path as canonical, so the
  * variants add nothing to the index. The tool routes under a cube (draft,
