@@ -20,12 +20,16 @@ import {
   draftmancerSheetNeeded,
   type DraftConfig,
 } from "../src/lib/draft/config";
+import { collapseIdentityKey } from "../src/lib/card-ids";
 import { deckListName } from "../src/lib/deck-export";
+import { PICK_MIN_DRAFTERS, type PickHistogram } from "../src/lib/draft/pick-quality";
 import {
   draftmancerName,
   draftmancerPlan,
   draftmancerRarity,
   draftmancerRating,
+  EXPORT_RATING_STEP,
+  exportRating,
   toDraftmancerCubeFile,
   type DraftmancerSourceCard,
 } from "../src/lib/draftmancer-export";
@@ -125,6 +129,66 @@ const sheetNamed = (sheets: { name: string; lines: string[] }[], name: string) =
     expect(gotRarity === wantRarity, `${rarity} should map to ${wantRarity}, got ${gotRarity}`);
     expect(gotRating === wantRating, `${rarity} should rate ${wantRating}, got ${gotRating}`);
   }
+}
+
+// --- rating: human pick data, in half steps ----------------------------------
+//
+// The file's rating follows how early people on the site pick a card, shrunk
+// toward the rarity rating; rarity itself stays the tier. Half steps keep the
+// ties Draftmancer's colourless bots break at random (see `exportRating`).
+{
+  scenario();
+  const loved = card({ id: "L-1", name: "Loved Common", rarity: "Common", baseRarity: "Common" });
+  const passed = card({ id: "P-1", name: "Passed Epic", rarity: "Epic", baseRarity: "Epic" });
+  const fewPeople = card({ id: "F-1", name: "Niche Common", rarity: "Common", baseRarity: "Common" });
+  const unseen = card({ id: "U-1", name: "Unseen Rare", rarity: "Rare", baseRarity: "Rare" });
+  const key = collapseIdentityKey;
+  const histogram: PickHistogram = {
+    counts: [
+      { key: key(loved), packSize: 12, pickNumber: 0, n: 300 },
+      { key: key(passed), packSize: 12, pickNumber: 10, n: 300 },
+      { key: key(fewPeople), packSize: 12, pickNumber: 0, n: 300 },
+    ],
+    drafters: [
+      { key: key(loved), drafters: 20 },
+      { key: key(passed), drafters: 20 },
+      { key: key(fewPeople), drafters: PICK_MIN_DRAFTERS - 1 },
+    ],
+  };
+  const rate = exportRating(histogram);
+  const byRarity = exportRating(null);
+
+  for (const c of [loved, passed, fewPeople, unseen]) {
+    expect(byRarity(c) === draftmancerRating(c), `with no pick data ${c.name} must rate its rarity`);
+  }
+  expect(rate(loved) > draftmancerRating(loved), `a common people take first must rate above 1 (${rate(loved)})`);
+  expect(rate(passed) < draftmancerRating(passed), `an epic people pass must rate below 4 (${rate(passed)})`);
+  expect(rate(fewPeople) === draftmancerRating(fewPeople), "below the drafter floor a card must rate its rarity");
+  expect(rate(unseen) === draftmancerRating(unseen), "a card nobody has picked must rate its rarity");
+  for (const c of [loved, passed, fewPeople, unseen]) {
+    const r = rate(c);
+    expect(
+      Number.isInteger(r / EXPORT_RATING_STEP) && r >= 1 && r <= 4,
+      `${c.name}'s rating ${r} must be a half step between 1 and 4`,
+    );
+  }
+
+  // Into the file: rating moves, rarity does not.
+  const { customCards } = parse(
+    toDraftmancerCubeFile([loved, passed, unseen], { pickHistogram: histogram }).text,
+  );
+  const entry = (name: string) => customCards.find((c) => c.name === name)!;
+  expect(entry("Loved Common").rating === rate(loved), "the file must carry the pick-data rating");
+  expect(entry("Loved Common").rarity === "common", "pick data must not change a card's rarity");
+  expect(entry("Passed Epic").rarity === "mythic", "pick data must not change a card's rarity");
+  const plain = parse(toDraftmancerCubeFile([loved, passed, unseen]).text).customCards;
+  expect(
+    plain.every((c) => c.rating === draftmancerRating({
+      rarity: c.name === "Loved Common" ? "Common" : c.name === "Passed Epic" ? "Epic" : "Rare",
+      baseRarity: null,
+    })),
+    "a file built without pick data must rate by rarity alone",
+  );
 }
 
 // --- rarity: treatments look through to the canonical printing ---------------

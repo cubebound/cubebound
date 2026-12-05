@@ -69,6 +69,7 @@ import {
   draftmancerSheetNeeded,
   type DraftConfig,
 } from "./draft/config";
+import { pickQuality, type PickHistogram } from "./draft/pick-quality";
 import { titleCase } from "./riftbound";
 import { rulesTextToPlain } from "./rules-text";
 
@@ -167,6 +168,37 @@ export function draftmancerRating(
   return RARITY_RATING[draftmancerRarity(card)];
 }
 
+/** The step the file's ratings are rounded to: see `exportRating`. */
+export const EXPORT_RATING_STEP = 0.5;
+
+/**
+ * The `rating` the file carries: how early humans on this site pick a card
+ * (src/lib/draft/pick-quality.ts), shrunk toward `draftmancerRating`, and
+ * exactly that rarity rating with no histogram or too little data. `rarity`
+ * stays the tier, so from here on the two can differ, deliberately: rarity is
+ * what Draftmancer shows and slots by, rating is only bot pick order.
+ *
+ * **Rounded to half steps, on purpose.** Draftmancer's simple bot scores a
+ * card as its rating plus a bonus per picked card sharing one of its colours,
+ * and takes the best score, breaking ties at random (`Bot.ts` in its source).
+ * Our cards carry no colours (see the top of this file), so the score is the
+ * rating alone. Whole-number tiers leave several cards tied at the top of most
+ * packs, and that random tie-break is the only variety those bots have; a
+ * fully fractional blend would remove nearly every tie and make every bot
+ * seat take the same card from the same pack. Half steps keep ties while
+ * still letting a card people favour or pass move a step from its rarity.
+ * Draftmancer accepts any number for `rating`, and its scale (0 to 5) does not
+ * matter: its bots only compare ratings with each other.
+ */
+export function exportRating(
+  histogram: PickHistogram | null,
+): (card: DraftmancerSourceCard) => number {
+  const quality = histogram
+    ? pickQuality<DraftmancerSourceCard>(histogram, draftmancerRating)
+    : draftmancerRating;
+  return (card) => Math.round(quality(card) / EXPORT_RATING_STEP) * EXPORT_RATING_STEP;
+}
+
 /**
  * The name Draftmancer will know a card by.
  *
@@ -259,6 +291,7 @@ interface DraftmancerCustomCard {
 function customCard(
   card: DraftmancerSourceCard,
   name: string,
+  rating: (card: DraftmancerSourceCard) => number,
 ): DraftmancerCustomCard {
   const image = cardFull(card.imageFull);
   const oracle = oracleText(card);
@@ -272,7 +305,7 @@ function customCard(
     collector_number: card.collectorNo,
     rarity: draftmancerRarity(card),
     ...(card.domains.length > 0 ? { subtypes: card.domains.map(titleCase) } : {}),
-    rating: draftmancerRating(card),
+    rating: rating(card),
     ...(oracle ? { oracle_text: oracle } : {}),
   };
 }
@@ -512,6 +545,9 @@ export interface DraftmancerExportOptions {
   config?: DraftConfig;
   /** Written to `[Settings].name`, so the cube is identifiable in Draftmancer. */
   cubeName?: string;
+  /** Human pick data for the cards' ratings (`exportRating`). Absent or null
+   *  rates by rarity alone. */
+  pickHistogram?: PickHistogram | null;
 }
 
 /**
@@ -532,8 +568,9 @@ export interface DraftmancerExportOptions {
  */
 export function toDraftmancerCubeFile(
   cards: DraftmancerSourceCard[],
-  { config = DEFAULT_DRAFT_CONFIG, cubeName }: DraftmancerExportOptions = {},
+  { config = DEFAULT_DRAFT_CONFIG, cubeName, pickHistogram = null }: DraftmancerExportOptions = {},
 ): DraftmancerCubeFile {
+  const rating = exportRating(pickHistogram);
   const plan = draftmancerPlan(cards, config);
 
   const drafted = cards.filter((card) => DRAFTED_SECTIONS.includes(card.section));
@@ -596,7 +633,7 @@ export function toDraftmancerCubeFile(
   const sections = [
     "[CustomCards]",
     JSON.stringify(
-      drafted.map((card) => customCard(card, names.get(card.id)!)),
+      drafted.map((card) => customCard(card, names.get(card.id)!, rating)),
       null,
       2,
     ),

@@ -115,20 +115,13 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   scale onto the top of theirs. `DraftmancerRarity` is a union type so an
   unmapped value is a compile error rather than an upload failure, and
   `check:draftmancer` asserts every emitted value is in the set.
-- **`rating` is derived from that same resolution, and it is a deliberate
+- **`rating` starts from that same resolution, and it is a deliberate
   exception.** "Rarity plays no part in pack construction" still holds for
   *dealing packs*. This is bot pick order: Draftmancer's bots have never seen a
   Riftbound card and have no colour to read either, so an unrated pool makes
-  them pick at random. Printed rarity is a weak proxy, but it is the only signal
-  we have until pick data exists. One function resolves the tier and both the
-  rarity and the rating come from it, so the two cannot disagree. Our own
-  version-2 bots now rate cards by human pick order, and `draftmancerRating`
-  is the prior that blends toward (see [draft.md](draft.md)). **A draft
-  freezes that quality when it starts**, so a retune of the rating reaches
-  only drafts started after it and never breaks the replay of one already
-  played. **The export's rating is unchanged by that: it is still rarity
-  alone.** Whether it should use pick data too is a separate decision for the
-  owner, not yet taken.
+  them pick at random. One function resolves the tier, `rarity` comes from it,
+  and `draftmancerRating` maps it to the rating
+  that pick data then adjusts (below).
   **Showcase and Promo are printing treatments, not power tiers**, so the
   resolution looks through `base_id` to the canonical printing. Showcase almost
   always resolves, because `comparePrintings` never makes a Showcase printing
@@ -141,6 +134,22 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   stays for any printing that does not resolve to a tier. A real
   export of the 426-card dev cube comes out 123 rare, 119 uncommon, 82 common,
   80 mythic, 22 special.
+- **The file's `rating` follows human pick order, rounded to half steps;
+  `rarity` stays the tier, so the two can now differ, deliberately.**
+  `exportRating(histogram)` is `pickQuality` over `draftmancerRating`, the
+  same blend our version-2 bots use (see [draft.md](draft.md)), and is exactly
+  the rarity rating with no histogram, too few drafters or no picks. The
+  `draftmancer.txt` route reads `getPickHistogram()` beside
+  `getCubeCardsForExport`, and a failed read (null) rates by rarity alone.
+  **The half steps (`EXPORT_RATING_STEP`) are what keep Draftmancer's bots
+  varied.** Its simple bot scores a card as its rating plus a bonus per picked
+  card sharing a colour, takes the best and breaks ties at random; ours carry
+  no colours, so the score is the rating alone, and that random tie-break is
+  those bots' only variety. A fully fractional blend would leave almost no ties
+  and make every seat take the same card; half steps keep ties while still
+  letting a card people favour or pass move a step from its rarity. Draftmancer checks only that `rating` is a number, and its bots only
+  compare ratings, so its 0-to-5 scale does not constrain ours. The source
+  references and the full reasoning are `exportRating`'s doc comment.
 - **Costless is an empty `mana_cost`, not `{0}`** — legends, runes and
   battlefields have no energy cost at all, the same distinction that keeps them
   off the analytics curve instead of bucketing them at zero. Power cost and

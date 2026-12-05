@@ -35,8 +35,6 @@
  */
 
 import { collapseIdentityKey } from "../card-ids";
-import type { QualityOf } from "./bot-inputs";
-import type { DraftCard } from "./packs";
 
 /** How many picks weigh as much as the rarity prior. */
 export const PICK_PRIOR_WEIGHT = 30;
@@ -113,9 +111,16 @@ export function blendQuality(summary: PickSummary | undefined, prior: number): n
   return (summary.picks * observed + PICK_PRIOR_WEIGHT * prior) / (summary.picks + PICK_PRIOR_WEIGHT);
 }
 
-/** The quality a new draft freezes: pick data where there is enough of it,
- *  `prior` (the rarity rating) everywhere else. */
-export function pickQuality(histogram: PickHistogram, prior: QualityOf): QualityOf {
+/**
+ * Pick data where there is enough of it, `prior` (the rarity rating)
+ * everywhere else. Generic over the card shape, because two callers rate
+ * cards with it: a new draft, which freezes the result into its bots' inputs,
+ * and the Draftmancer export, which writes it into the file's `rating`.
+ */
+export function pickQuality<C extends { name: string; type: string }>(
+  histogram: PickHistogram,
+  prior: (card: C) => number,
+): (card: C) => number {
   const summary = summarisePicks(histogram);
-  return (card: DraftCard) => blendQuality(summary.get(collapseIdentityKey(card)), prior(card));
+  return (card) => blendQuality(summary.get(collapseIdentityKey(card)), prior(card));
 }

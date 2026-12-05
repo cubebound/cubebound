@@ -229,8 +229,9 @@ of them is the pure module `src/lib/card-popularity.ts`, which
 ## When a card is picked
 
 `readPickHistogram` and `getPickHistogram`, in the same file, are the read
-behind the version-2 bots' quality. What it is for and the arithmetic on top
-are in [draft.md](draft.md); what it excludes is in
+behind the version-2 bots' quality and the Draftmancer file's `rating`. What
+it is for and the arithmetic on top are in [draft.md](draft.md), the export's
+use of it in [exports.md](exports.md); what it excludes is in
 [moderation.md](moderation.md). It lives here rather than in `drafts.ts`
 because it is a sitewide statistic with the same moderation rules, applied
 through the same `conditions()`.
@@ -248,9 +249,11 @@ through the same `conditions()`.
   shares an in-flight read and, through `ttlFor`, holds a value already past
   its window for thirty seconds rather than refusing it. A pick order over
   hundreds of drafts does not move by the hour, and it is read only when a
-  draft starts. The shared reader reports a failed read to Sentry and logs
+  draft starts or a Draftmancer file downloads. **The download is a public
+  route that works signed out**, so anyone can trigger the read; the six-hour
+  shared entry is what keeps that cheap. The shared reader reports a failed read to Sentry and logs
   each real database read ([monitoring.md](monitoring.md)).
 - **Unlike popularity, it returns null rather than throwing** when the read
-  fails with nothing cached; what its one caller does then is in
-  [draft.md](draft.md). `resetPickHistogramMemo` is for checks only, as
+  fails with nothing cached; what each caller does then is in
+  [draft.md](draft.md) and [exports.md](exports.md). `resetPickHistogramMemo` is for checks only, as
   `resetCardPopularityMemo` is.

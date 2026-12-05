@@ -15,6 +15,7 @@
  */
 
 import { getCubeCardsForExport } from "@/db/queries/cubes";
+import { getPickHistogram } from "@/db/queries/discovery";
 import { toDraftmancerCubeFile } from "@/lib/draftmancer-export";
 
 import { readExportRequest, recordExport } from "../export-request";
@@ -31,8 +32,14 @@ export async function GET(
   if (resolved instanceof Response) return resolved;
   const { cube, config } = resolved;
 
-  const cards = await getCubeCardsForExport(cube.id);
-  const file = toDraftmancerCubeFile(cards, { config, cubeName: cube.name });
+  // The pick histogram rates the file's cards for Draftmancer's bots. It is
+  // the shared six-hour read a draft start uses, so a download costs no extra
+  // query on a warm cache, and null (a failed read) rates by rarity alone.
+  const [cards, pickHistogram] = await Promise.all([
+    getCubeCardsForExport(cube.id),
+    getPickHistogram(),
+  ]);
+  const file = toDraftmancerCubeFile(cards, { config, cubeName: cube.name, pickHistogram });
   // `seats` is the pod the file was sized for: the multiplayer question this
   // event exists to answer.
   recordExport(request, resolved, "export_draftmancer", { seats: config.seats });

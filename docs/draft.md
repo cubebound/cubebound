@@ -229,7 +229,8 @@ pool-only result. C adds the deck builder.
   `getPickHistogram()` beside `getDraftPools` and hands
   `pickQuality(histogram, rarityQuality)` to `buildBotInputs`, so the rating is
   frozen with the rest of the inputs. **It is read at draft start and never per
-  pick**, because that is the only moment it matters. The read is counts only,
+  pick**, because that is the only moment it matters to a draft; the
+  Draftmancer export is the other caller ([exports.md](exports.md)). The read is counts only,
   per collapse key, pack size and pick number (`readPickHistogram`; what it
   excludes is in [moderation.md](moderation.md), how it is cached in
   [discovery.md](discovery.md)), and all the arithmetic is the pure
