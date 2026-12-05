@@ -150,15 +150,28 @@ export function readDraftConfig(input: unknown): DraftConfig {
 }
 
 /**
+ * Where `drafts.config` holds the version-2 bots' frozen card inputs
+ * (src/lib/draft/bot-inputs.ts). It sits beside the config in the same jsonb
+ * rather than in `DraftConfig`: it is data about the deal, not a setting, and
+ * keeping it out of the type keeps it out of validation and every reader of a
+ * config. Declared here rather than in bot-inputs.ts so this module imports
+ * nothing that imports it back.
+ */
+export const BOT_INPUTS_KEY = "botInputs";
+
+/**
  * A draft's config as stored, filled from the defaults for older rows.
  *
  * Unlike `readDraftConfig` this **trusts** its input: it is our own snapshot,
  * written by the server at draft start, so `passDirections` and `botVersion`
- * are kept exactly as stored. Pure and here rather than beside the page, so
- * `check:draft` can prove an old snapshot replays with the old bot.
+ * are kept exactly as stored. The bot inputs stored beside it are dropped, so
+ * they never ride along inside a `DraftConfig`. Pure and here rather than
+ * beside the page, so `check:draft` can prove an old snapshot replays with the
+ * old bot.
  */
 export function storedDraftConfig(stored: unknown): DraftConfig {
-  const config = (stored ?? {}) as Partial<DraftConfig>;
+  const config = { ...((stored ?? {}) as Partial<DraftConfig> & Record<string, unknown>) };
+  delete config[BOT_INPUTS_KEY];
   return {
     ...DEFAULT_DRAFT_CONFIG,
     ...config,

@@ -237,7 +237,12 @@ export default async function DraftPage({
         <PickScreen
           draftId={draft.id}
           returnPath={draftPath}
-          pack={(state.packs[state.humanSeat] ?? []).map((card) => toTile(card as DetailedCard))}
+          pack={(state.packs[state.humanSeat] ?? []).flatMap((card) => {
+            // The live row, by id: tiles show today's card data, whatever
+            // the bots were frozen with.
+            const live = cardsById.get(card.id);
+            return live ? [toTile(live)] : [];
+          })}
           pool={pool}
           round={state.round}
           pickNumber={state.pickNumber}

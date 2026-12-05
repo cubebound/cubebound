@@ -148,10 +148,10 @@ export function draftmancerRarity(
  * are retired now, but drafts that dealt one still export). 2 is the middle of the
  * 1–4 range actually in use, so it is neither favoured nor buried.
  *
- * **Our own version-2 bots score with this too** (see bots.ts), and drafts are
- * replayed rather than stored, so changing a tier here changes the bot picks
- * of drafts already played and can leave them unresumable. Retuning it for
- * the bots means a new bot version, not an edit here.
+ * **Our own version-2 bots start from this too**: it is the quality a new
+ * draft freezes into its bot inputs (src/lib/draft/bot-inputs.ts). Frozen
+ * means a retune here reaches only drafts started after it, never one already
+ * played, so it changes the bots without breaking a replay.
  */
 const RARITY_RATING: Record<DraftmancerRarity, number> = {
   common: 1,

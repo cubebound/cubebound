@@ -17,8 +17,8 @@
  * measure, and it would be harder to tell a bot bug from a bot opinion.
  */
 
-import { draftmancerRating } from "../draftmancer-export";
-import { COLORLESS, DOMAINS } from "../riftbound";
+import { DOMAINS } from "../riftbound";
+import type { BotCard } from "./bot-inputs";
 import type { DraftCard } from "./packs";
 import { createRng } from "./rng";
 
@@ -83,9 +83,13 @@ export function chooseBotPick(
  * the three as almost worthless. Because the pair is recomputed from what it
  * holds, and it holds mostly the pair, it does not wander.
  *
+ * **It reads only `BotCard`, frozen when the draft starts** (bot-inputs.ts),
+ * never a live `DraftCard`: a draft replays on every view, so a sync changing
+ * a card must not be able to change a pick already made.
+ *
  * Beyond that:
- *  - **Card quality**, from rarity through `draftmancerRating`, the same tier
- *    the Draftmancer export rates by, so the two can never disagree.
+ *  - **Card quality**, the `quality` frozen into each `BotCard` on
+ *    Draftmancer's 1 to 4 scale.
  *  - **A curve**: cost buckets it is short of score higher.
  *  - **One legend, not five**: a legend is taken eagerly until the bot has one,
  *    then almost never, so a main slot is not burned on a second. A legend's
@@ -101,7 +105,7 @@ export function chooseBotPick(
  * `check:draft` measures version 2 against version 1 on the same packs.
  * ======================================================================== */
 
-/** Legends and battlefields have no rarity tier worth reading; fixed bases. */
+/** Legends and battlefields score on fixed bases; their quality is unused. */
 const LEGEND_BASE = 2.5;
 const BATTLEFIELD_BASE = 1.5;
 /** A second legend is a burned main slot. */
@@ -158,8 +162,8 @@ const CURVE_MAX = 1.3;
 const JITTER = 0.3;
 
 export interface BotPersona {
-  /** How much rarity matters to this seat: the rating is raised to this power. */
-  rarityExp: number;
+  /** How much quality matters to this seat: quality is raised to this power. */
+  qualityExp: number;
   /** Main cards held before the seat commits to domains: early, on purpose. */
   commitAt: number;
   /** How hard a curve gap pulls. */
@@ -173,16 +177,16 @@ export interface BotPersona {
 export function botPersona(seed: string, seat: number): BotPersona {
   const rng = createRng(seed, "bot-v2-persona", seat);
   return {
-    rarityExp: 0.7 + rng.next() * 0.6,
+    qualityExp: 0.7 + rng.next() * 0.6,
     commitAt: 2 + rng.int(3),
     curveSlope: 0.1 + rng.next() * 0.1,
   };
 }
 
-const isLegend = (card: DraftCard) => card.type === "Legend";
-const isBattlefield = (card: DraftCard) => card.type === "Battlefield";
-/** Our sources report a domainless card as `Colorless` or with no domain. */
-const realDomains = (card: DraftCard) => card.domains.filter((d) => d !== COLORLESS);
+const isLegend = (card: BotCard) => card.kind === "legend";
+const isBattlefield = (card: BotCard) => card.kind === "battlefield";
+/** Colorless is already dropped from a `BotCard`'s domains. */
+const realDomains = (card: BotCard) => card.domains;
 
 function curveBucket(cost: number): number {
   if (cost <= 2) return 0;
@@ -208,7 +212,7 @@ export interface PoolSummary {
  * What a seat has drafted so far, reduced to what scoring reads. Computed once
  * per pick so each card scores in constant time.
  */
-export function summarisePool(pool: readonly DraftCard[], persona: BotPersona): PoolSummary {
+export function summarisePool(pool: readonly BotCard[], persona: BotPersona): PoolSummary {
   const summary: PoolSummary = {
     mainCount: 0,
     legends: 0,
@@ -255,7 +259,7 @@ export function summarisePool(pool: readonly DraftCard[], persona: BotPersona): 
   return summary;
 }
 
-function domainFit(card: DraftCard, pool: PoolSummary): number {
+function domainFit(card: BotCard, pool: PoolSummary): number {
   if (pool.main.length === 0) return 1;
   const domains = realDomains(card);
   if (domains.length === 0) return FIT_COLORLESS;
@@ -272,7 +276,7 @@ function domainFit(card: DraftCard, pool: PoolSummary): number {
 }
 
 /** How much a card is worth to this seat, before noise. */
-export function scoreCard(card: DraftCard, pool: PoolSummary, persona: BotPersona): number {
+export function scoreCard(card: BotCard, pool: PoolSummary, persona: BotPersona): number {
   if (isLegend(card)) {
     if (pool.legends > 0) return LEGEND_BASE * LEGEND_ALREADY_OWNED;
     if (pool.main.length === 0) return LEGEND_BASE;
@@ -285,7 +289,7 @@ export function scoreCard(card: DraftCard, pool: PoolSummary, persona: BotPerson
       : BATTLEFIELD_BASE;
   }
 
-  let score = draftmancerRating(card) ** persona.rarityExp * domainFit(card, pool);
+  let score = card.quality ** persona.qualityExp * domainFit(card, pool);
 
   if (card.energyCost !== null && pool.mainCount >= CURVE_FROM) {
     const bucket = curveBucket(card.energyCost);
@@ -305,19 +309,19 @@ export function scoreCard(card: DraftCard, pool: PoolSummary, persona: BotPerson
  * goes to the earlier card.
  */
 export function chooseBotPickV2(
-  pack: readonly DraftCard[],
-  pool: readonly DraftCard[],
+  pack: readonly BotCard[],
+  pool: readonly BotCard[],
   seed: string,
   round: number,
   pickNumber: number,
   seat: number,
-): DraftCard | undefined {
+): BotCard | undefined {
   if (pack.length === 0) return undefined;
   const persona = botPersona(seed, seat);
   const summary = summarisePool(pool, persona);
   const rng = createRng(seed, "bot-v2", round, pickNumber, seat);
 
-  let best: DraftCard | undefined;
+  let best: BotCard | undefined;
   let bestScore = -Infinity;
   for (const card of pack) {
     const jitter = 1 - JITTER + rng.next() * 2 * JITTER;

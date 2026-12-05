@@ -48,9 +48,9 @@ pool be half-switched, and ownership per set replaces it.
   art, whose name-banner colour agrees with Riot's domain on 155 of 160
   single-domain Vendetta cards and, on Radiance, with the set's collector-number
   domain blocks on all 136 cards it could be read from. **A wrong domain is not
-  cosmetic**: drafts replay against live card data and the bots pick by domain
-  ([draft.md](draft.md)), so storing the right value from the first sync means
-  Riot's eventual fix changes nothing under an active draft.
+  cosmetic**: version-1 drafts replay against live card data and their bots
+  pick by domain ([draft.md](draft.md)), so storing the right value from the
+  first sync means Riot's eventual fix changes nothing under one of them.
 - **riftcodex and riftscribe (retired; adapters deleted)** — both adapters were
   deleted on 23 October 2026 and live in git history, but **the rows they wrote
   are still in the table and still shape it.** Riftcodex
@@ -146,8 +146,10 @@ Vercel. Dev keeps the same cache on disk (see [local-dev.md](local-dev.md)).
   see change. It lists identity-field changes, `base_id` re-points, card-page
   URLs that move or would be claimed by two cards, and the cubes, picks and
   covers referencing each changed card, and it **flags a domain change on any
-  card in an active draft**, which is the change that can break a replay
-  ([draft.md](draft.md)). `--only=<source>` runs one source, still restricted
+  card in a version-1 draft of any status**, which is the change that can break
+  a replay ([draft.md](draft.md)), saying how many are in active ones. Finished
+  drafts count because the end screen replays them too; version-2 drafts do
+  not, because their bots read inputs frozen at draft start. `--only=<source>` runs one source, still restricted
   to the sets it owns. A real run prints any set whose rows changed source, so
   a hand-over shows up once rather than as a wall of unexplained updates.
 - Never hand-edit card data; fix the sync instead.

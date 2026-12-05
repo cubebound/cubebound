@@ -11,6 +11,17 @@
  */
 import { createHash } from "node:crypto";
 
+import {
+  BOT_INPUTS_FORMAT,
+  BOT_INPUTS_KEY,
+  botCardOf,
+  buildBotInputs,
+  dealtIds,
+  rarityQuality,
+  readBotInputs,
+  type BotCard,
+  type QualityOf,
+} from "../src/lib/draft/bot-inputs";
 import { chooseBotPick, chooseBotPickV2, isInDomain } from "../src/lib/draft/bots";
 import {
   botVersionOf,
@@ -33,6 +44,7 @@ import {
   generatePacks,
   type DraftCard,
   type DraftPools,
+  type PackGrid,
   type PoolEntry,
 } from "../src/lib/draft/packs";
 import { createRng } from "../src/lib/draft/rng";
@@ -112,6 +124,17 @@ function buildPools(): DraftPools {
 }
 
 const pools = buildPools();
+
+const packIds = (packs: PackGrid) => packs.map((r) => r.map((p) => p.map((c) => c.id)));
+
+/** The bot inputs as `startDraftAction` stores them and `restoreDraftState`
+ *  reads them back: through JSON, as `drafts.config` is. */
+function frozenInputs(packs: PackGrid, qualityOf: QualityOf = rarityQuality) {
+  const stored = JSON.parse(JSON.stringify(buildBotInputs(packs, qualityOf)));
+  const map = readBotInputs(stored, packIds(packs));
+  if (!map) throw new Error("a freshly built bot-input snapshot failed to read back");
+  return map;
+}
 
 /** Singleton entries of one type, for the configurable-slot cases below, where
  *  the interesting variable is the slot counts rather than the quantities. */
@@ -789,7 +812,12 @@ const typesIn = (packs: { type: string }[][][]) => {
   const humanPicks = run.log.filter((l) => l.seat === 0).map((l) => l.cardId);
   const replayWith = (stored: unknown) =>
     replay(
-      createDraft({ config: storedDraftConfig(stored), packs: run.generated.packs, seed: SEED }),
+      createDraft({
+        config: storedDraftConfig(stored),
+        packs: run.generated.packs,
+        seed: SEED,
+        botInputs: frozenInputs(run.generated.packs),
+      }),
       humanPicks,
     );
   const oldConfig = JSON.parse(JSON.stringify(config));
@@ -803,8 +831,10 @@ const typesIn = (packs: { type: string }[][][]) => {
     botVersionOf(storedDraftConfig({ ...oldConfig, botVersion: 2 })) === 2,
     "a stored botVersion must be kept",
   );
-  // And the switch is real: the same human picks under bot 2 either land on
-  // different pools or stop being legal, which is exactly why version matters.
+  // And the switch is real: the same human picks under bot 2, given its
+  // inputs, either land on different pools or stop being legal, which is
+  // exactly why version matters. A throw for any *other* reason would make
+  // this pass vacuously, so a missing snapshot is asserted separately below.
   let divergent = false;
   try {
     divergent = sha(poolIds(replayWith({ ...oldConfig, botVersion: 2 }))) !== GOLDEN_POOLS_SHA256;
@@ -835,6 +865,168 @@ const typesIn = (packs: { type: string }[][][]) => {
     validateDraftConfig({ ...config, botVersion: CURRENT_BOT_VERSION }).length === 0,
     "the current bot version must validate",
   );
+}
+
+// --- Version 2's frozen inputs -------------------------------------------------
+//
+// Version 2 reads what it knows about each card from a snapshot taken at draft
+// start (src/lib/draft/bot-inputs.ts), so a sync changing a card cannot change
+// a bot pick in a draft already played. That can only be proven here: the
+// dev database must never be hand-edited to fake a sync.
+{
+  const v2 = { ...config, botVersion: 2 as const };
+  const seed = "frozen-inputs";
+  const dealt = generatePacks(v2, pools, seed);
+  if (!dealt.ok) throw new Error(dealt.error);
+  const ids = packIds(dealt.packs);
+  const stored = buildBotInputs(dealt.packs, rarityQuality);
+  const inputs = frozenInputs(dealt.packs);
+
+  /** Plays the given human picks and logs every seat's pick, in order. */
+  const play = (packs: PackGrid, botInputs: Map<string, BotCard>, picks: string[]) => {
+    let s = createDraft({ config: v2, packs, seed, botInputs });
+    const out: string[] = [];
+    for (const id of picks) {
+      const r = applyPick(s, id);
+      for (const p of r.picks) out.push(`${p.seat}:${p.card.id}`);
+      s = r.state;
+    }
+    return { log: out.join(), status: s.status };
+  };
+
+  // Played once on the live cards, the human choosing from a seeded stream.
+  const human = createRng(seed, "human-choices");
+  let state = createDraft({ config: v2, packs: dealt.packs, seed, botInputs: inputs });
+  const humanPicks: string[] = [];
+  while (state.status === "active") {
+    const id = human.pick(state.packs[0])!.id;
+    humanPicks.push(id);
+    state = applyPick(state, id).state;
+  }
+  const played = play(dealt.packs, inputs, humanPicks);
+
+  // Then every card the bots read changes, as a sync might change it: domains
+  // rotate, types swap, costs and rarities move. Replayed from the same
+  // snapshot it must be the same draft, pick for pick.
+  const synced: PackGrid = dealt.packs.map((round) =>
+    round.map((pack) =>
+      pack.map((card, i) => ({
+        ...card,
+        domains: card.domains.length === 0 ? ["Fury"] : [DOMAINS[(DOMAINS.indexOf(card.domains[0]) + 1) % 6]],
+        type: card.type === "Legend" ? "Unit" : card.type === "Unit" ? (i % 2 ? "Legend" : "Battlefield") : card.type,
+        energyCost: card.energyCost === null ? 3 : (card.energyCost + 4) % 9,
+        rarity: card.rarity === "Common" ? "Epic" : "Common",
+        baseRarity: null,
+      })),
+    ),
+  );
+  const replayed = play(synced, frozenInputs(dealt.packs), humanPicks);
+  expect(played.status === "complete", "the frozen-inputs draft must run to the end");
+  expect(
+    replayed.log === played.log,
+    "changing live card data changed a version-2 bot pick: the bots must read only the frozen inputs",
+  );
+  // The same change *with* a snapshot rebuilt from it is what the freeze
+  // guards against: the bots draft differently, or the replay breaks.
+  let unfrozenDiffers = false;
+  try {
+    unfrozenDiffers = play(synced, frozenInputs(synced), humanPicks).log !== played.log;
+  } catch {
+    unfrozenDiffers = true;
+  }
+  expect(unfrozenDiffers, "the synced fixture changes nothing a bot reads, so the test above proves nothing");
+
+  // Coverage, format and the refusals.
+  expect(
+    dealtIds(ids).every((id) => inputs.has(id)) && inputs.size === dealtIds(ids).length,
+    "the snapshot must cover every dealt card exactly",
+  );
+  let refusedMissing = false;
+  try {
+    createDraft({ config: v2, packs: dealt.packs, seed });
+  } catch {
+    refusedMissing = true;
+  }
+  expect(refusedMissing, "a version-2 draft with no bot inputs must be refused, not replayed on live data");
+  let refusedPartial = false;
+  try {
+    const partial = new Map(inputs);
+    partial.delete(ids[0][0][0]);
+    createDraft({ config: v2, packs: dealt.packs, seed, botInputs: partial });
+  } catch {
+    refusedPartial = true;
+  }
+  expect(refusedPartial, "a version-2 draft whose bot inputs miss a dealt card must be refused");
+  let v1Fine = true;
+  try {
+    createDraft({ config, packs: dealt.packs, seed });
+  } catch {
+    v1Fine = false;
+  }
+  expect(v1Fine, "version 1 needs no bot inputs");
+
+  const bad: [string, unknown][] = [
+    ["null", null],
+    ["a future format", { ...stored, v: BOT_INPUTS_FORMAT + 1 }],
+    ["a short column", { ...stored, q: stored.q.slice(1) }],
+    ["an unknown kind", { ...stored, kind: "X" + stored.kind.slice(1) }],
+    ["a domain mask past six bits", { ...stored, dom: [64, ...stored.dom.slice(1)] }],
+    ["a quality off the scale", { ...stored, q: [401, ...stored.q.slice(1)] }],
+    ["a fractional quality", { ...stored, q: [150.5, ...stored.q.slice(1)] }],
+    ["a string cost", { ...stored, cost: ["3", ...stored.cost.slice(1)] }],
+  ];
+  for (const [label, value] of bad) {
+    expect(readBotInputs(value, ids) === null, `readBotInputs must reject ${label}`);
+  }
+  expect(
+    readBotInputs(stored, ids.map((r) => r.map((p) => [...p, "EXTRA"]))) === null,
+    "a snapshot must not read against packs it was not built from",
+  );
+
+  // Out-of-range quality is clamped on the way in, so what is written always
+  // reads back.
+  const wild = buildBotInputs(dealt.packs, () => 9);
+  expect(readBotInputs(wild, ids) !== null, "a clamped snapshot must read back");
+
+  // It stays out of DraftConfig both ways.
+  expect(
+    !(BOT_INPUTS_KEY in storedDraftConfig({ ...v2, [BOT_INPUTS_KEY]: stored })),
+    "storedDraftConfig must strip the bot inputs",
+  );
+  expect(
+    !(BOT_INPUTS_KEY in readDraftConfig({ ...DEFAULT_DRAFT_CONFIG, [BOT_INPUTS_KEY]: stored })),
+    "readDraftConfig must drop bot inputs sent from a browser",
+  );
+
+  // Egress: the row is read on every pick, so the snapshot has a ceiling.
+  const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+  const defaultBytes = bytes(stored);
+  expect(defaultBytes <= 6_000, `the default draft's bot inputs grew to ${defaultBytes} bytes (ceiling 6000)`);
+  const biggest: DraftConfig = {
+    ...DEFAULT_DRAFT_CONFIG,
+    seats: 16,
+    packsPerPlayer: 6,
+    packSize: 24,
+  };
+  const big: PoolEntry[] = Array.from({ length: totalMainCardsNeeded(biggest) + 200 }, (_, i) => ({
+    card: fixtureCard(
+      { id: `BIG-${String(i).padStart(4, "0")}`, name: `Big ${i}`, type: "Unit", domains: [DOMAINS[i % 6], DOMAINS[(i + 1) % 6]] },
+      { energyCost: i % 12, rarity: RARITY_CYCLE[i % RARITY_CYCLE.length] },
+    ),
+    quantity: 1,
+  }));
+  const bigDeal = generatePacks(biggest, {
+    main: big,
+    legends: makeEntries("BIGL", 200, "Legend"),
+    battlefields: makeEntries("BIGB", 200, "Battlefield"),
+  }, "biggest");
+  if (!bigDeal.ok) {
+    failures.push(`the largest config failed to deal: ${bigDeal.error}`);
+  } else {
+    const bigBytes = bytes(buildBotInputs(bigDeal.packs, rarityQuality));
+    expect(bigBytes <= 45_000, `the largest draft's bot inputs grew to ${bigBytes} bytes (ceiling 45000)`);
+    console.log(`bot inputs: ${defaultBytes} bytes for the default draft, ${bigBytes} for the largest`);
+  }
 }
 
 // --- Version 2 against version 1 ---------------------------------------------
@@ -971,7 +1163,9 @@ const typesIn = (packs: { type: string }[][][]) => {
     for (const version of [1, 2] as const) {
       const cfg: DraftConfig = { ...config, botVersion: version };
       const human = createRng(seed, "human-choices");
-      let state = createDraft({ config: cfg, packs: dealt.packs, seed });
+      const botInputs = version === 2 ? frozenInputs(dealt.packs) : undefined;
+      const asBot = (c: DraftCard) => botInputs!.get(c.id)!;
+      let state = createDraft({ config: cfg, packs: dealt.packs, seed, botInputs });
       const logIds: string[] = [];
       let early: DraftCard[][] | null = null;
       while (state.status === "active") {
@@ -1009,7 +1203,14 @@ const typesIn = (packs: { type: string }[][][]) => {
             }
           }
           if (version === 2 && n < 5) {
-            const cold = chooseBotPickV2(pack, poolsBefore[pick.seat], seed, round, pickNumber, pick.seat);
+            const cold = chooseBotPickV2(
+              pack.map(asBot),
+              poolsBefore[pick.seat].map(asBot),
+              seed,
+              round,
+              pickNumber,
+              pick.seat,
+            );
             if (cold?.id !== pick.card.id) v2MatchesCold = false;
           }
         }
@@ -1025,7 +1226,7 @@ const typesIn = (packs: { type: string }[][][]) => {
         // Same seed twice: the same draft, pick for pick.
         const again: string[] = [];
         const human2 = createRng(seed, "human-choices");
-        let s2 = createDraft({ config: cfg, packs: dealt.packs, seed });
+        let s2 = createDraft({ config: cfg, packs: dealt.packs, seed, botInputs });
         while (s2.status === "active") {
           const r = applyPick(s2, human2.pick(s2.packs[0])!.id);
           for (const p of r.picks) again.push(p.card.id);
@@ -1103,8 +1304,9 @@ const typesIn = (packs: { type: string }[][][]) => {
   // seat, across different seeds, should not always go the same way, and the
   // best card should still be taken far more often than chance.
   const firstPack = realistic.main.slice(0, 12).map((entry) => entry.card);
+  const firstPackBots: BotCard[] = firstPack.map((c) => botCardOf(c, rarityQuality(c)));
   const firstPicks = Array.from({ length: 40 }, (_, n) =>
-    chooseBotPickV2(firstPack, [], `noise-${n}`, 0, 0, 1)!.id,
+    chooseBotPickV2(firstPackBots, [], `noise-${n}`, 0, 0, 1)!.id,
   );
   const distinct = new Set(firstPicks).size;
   const bestRating = Math.max(...firstPack.map((c) => draftmancerRating(c)));

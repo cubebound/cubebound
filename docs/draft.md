@@ -12,11 +12,13 @@ pool-only result. C adds the deck builder.
   Every random decision goes through `createRng(seed, ...parts)`, whose streams
   are derived per seat and pick rather than drawn from one shared generator —
   replay then cannot drift if call order ever changes.
-  **Card data is not part of the log.** Packs hold card ids and replay reads
-  each card's live domains, so a domain changed by a sync can change a bot's
-  pick, and a later human pick that is then no longer in its pack makes replay
-  throw. That is why the sync's dry run flags domain changes on cards in active
-  drafts ([card-data.md](card-data.md)).
+  **For version-1 drafts, card data is not part of the log.** Packs hold card
+  ids and version 1 replays against each card's live domains, so a domain
+  changed by a sync can change a bot's pick, and a later human pick that is
+  then no longer in its pack makes replay throw. That is why the sync's dry run
+  flags domain changes on cards in version-1 drafts
+  ([card-data.md](card-data.md)). Version 2 closed that hole by freezing its
+  bots' inputs into the row (below).
 - **Configuration is chosen per draft on the start screen** and snapshotted
   into `drafts.config`, so a cube edited mid-draft — or different settings next
   time — cannot change what was already dealt. Seats, packs, cards per pack, and
@@ -89,8 +91,9 @@ pool-only result. C adds the deck builder.
   three shots at each.
 - **Rarity plays no part in pack construction.** A cube is already a curated
   pool; re-imposing the printed rarity distribution would double-filter it and
-  put Riot's choices above the cube owner's. Version-2 bots read rarity to
-  decide what to *take* (below); that is pick order, never dealing.
+  put Riot's choices above the cube owner's. Version-2 bots read a quality
+  score, currently derived from rarity, to decide what to *take* (below); that
+  is pick order, never dealing.
 - **Dealing is without replacement across the whole draft, respecting
   quantity**: a card the cube holds twice appears in at most two packs, total.
   Copies are expanded into individual entries before shuffling, so the limit
@@ -112,6 +115,11 @@ pool-only result. C adds the deck builder.
   over it, and a default would move every old draft onto the new bot.
   `validateDraftConfig` rejects an unknown version rather than letting it replay
   as 1. A new bot is a new version beside the old ones, never an edit to one.
+  **A bot version, and the stored format of its inputs (`BOT_INPUTS_FORMAT`),
+  freeze on their first production deploy.** Before that no stored draft
+  depends on them, so an unshipped version is changed in place; after it, a
+  change is a new version or a new format that old rows still decode, because a
+  row written by the old one replays forever.
   **Rolling back a deploy that added a version strands every draft made on it**:
   the older build replays them with the older bot, and a stored pick missing
   from its pack throws.
@@ -124,11 +132,11 @@ pool-only result. C adds the deck builder.
   invent for the second.
 - **Version 2, what every new draft gets, is a heuristic and deliberately a
   little noisy.** The loudest complaint about Cube Cobra's bots is that they are
-  too consistent, so each seat draws a persona per draft (how much rarity
+  too consistent, so each seat draws a persona per draft (how much quality
   matters, how soon it commits to domains, how hard a curve gap pulls) and every
-  score carries ±30% jitter. A card scores on quality — `draftmancerRating`, the
-  tier the Draftmancer export rates by (see [exports.md](exports.md)) — times
-  domain fit and curve fit. Each rule answers something version 1 measurably
+  score carries ±30% jitter. A card scores on quality — frozen at draft start,
+  currently `draftmancerRating`, the tier the Draftmancer export rates by (see
+  [exports.md](exports.md)) — times domain fit and curve fit. Each rule answers something version 1 measurably
   did wrong, on 100 seeded drafts of a realistic fixture in `check:draft`,
   which prints the version 1 against version 2 measures every run. The figures
   live there and not here, because each retune moves them:
@@ -182,10 +190,31 @@ pool-only result. C adds the deck builder.
   cube mid-draft cannot change packs already dealt. `drafts.packs` stores card
   *ids*; details come from `cards`, which cube edits don't touch. A card
   deleted from the database outright makes the draft unresumable, and it says so
-  rather than dealing a hole. **Version-2 bots read card fields live**
-  (rarity, base printing, domains, cost), so a sync that changes one can change a
-  bot pick after the fact; `restoreDraftState` catches the replay throwing and
-  says the draft can't be resumed rather than landing on `error.tsx`.
+  rather than dealing a hole. Version 1 reads domains live, so a sync can
+  change one of its picks after the fact; `restoreDraftState` catches the
+  replay throwing and says the draft can't be resumed rather than landing on
+  `error.tsx`.
+- **Version-2 bots read only a per-card snapshot frozen at draft start**, so no
+  sync can change a pick already made. `startDraftAction` writes
+  `buildBotInputs(packs, rarityQuality)` (`src/lib/draft/bot-inputs.ts`) into
+  `drafts.config` under `BOT_INPUTS_KEY` beside `botVersion`: per card, its
+  kind (legend, battlefield or main), domains, energy cost and quality. The
+  bots take a `BotCard`, never a `DraftCard`, so "version 2 never reads a live
+  column" is a type rather than a convention. Tiles and the pool still render
+  from live `cards` rows, because display is not replay.
+  **It is columnar and stores no ids**, because the row is read on every pick
+  and page load: arrays aligned to the dealt ids in first-appearance order of
+  `packs`, which already holds them, with domains as a bitmask over `DOMAINS`
+  and quality in hundredths. `check:draft` holds its size to a ceiling.
+  **It is data about the deal, not a setting**, so it never becomes a
+  `DraftConfig` field: `storedDraftConfig` strips it and `readDraftConfig`
+  ignores it from a browser.
+  **A version-2 draft without a sound snapshot is refused, not replayed on
+  live data.** `createDraft` throws on a missing snapshot or one that misses a
+  dealt card, and `readBotInputs` rejects anything that is not exactly a
+  snapshot of the draft's own packs; `restoreDraftState` calls `createDraft`
+  inside its try and turns either into the same can't-be-resumed message. A
+  guess would replay as a different draft.
 - **The pool sits beneath the packs as a curve**, not beside them: piles by
   energy cost with legends and battlefields kept separate, because those are
   off the cost scale rather than at the cheap end of it. Cards **stack** within

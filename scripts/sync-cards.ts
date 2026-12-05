@@ -276,22 +276,29 @@ async function reportDryRun(
   console.log(`Card page URLs claimed by two cards: ${collisions.length}`);
   for (const [path, keys] of collisions) console.log(`  ${path} <- ${[...keys].join(" / ")}`);
 
-  // Drafts replay against live card data and the bots pick by domain, in order
-  // (src/lib/draft/bots.ts). A domain change on a card an active draft dealt
-  // can make a replayed bot pick differently and break the draft.
-  const active = await client<{ id: string }[]>`
-    select distinct x.id
+  // Version-1 drafts replay against live card data, and version-1 bots pick by
+  // domain (src/lib/draft/bots.ts). A domain change on a card such a draft
+  // dealt can make a replayed bot pick differently and break the draft,
+  // finished ones included: the end screen replays too. Version-2 drafts read
+  // the card inputs frozen at their start (bot-inputs.ts), so no sync can.
+  const atRiskDrafts = await client<{ id: string; status: string }[]>`
+    select distinct x.id, d.status
       from drafts d,
            jsonb_array_elements(d.packs) r,
            jsonb_array_elements(r) s,
            jsonb_array_elements_text(s) x(id)
-     where d.status = 'active'`;
-  const inActiveDrafts = new Set(active.map((r) => r.id));
-  const atRisk = [...domainChanged].filter((id) => inActiveDrafts.has(id));
+     where coalesce(d.config->>'botVersion', '1') = '1'`;
+  const inV1Drafts = new Map<string, Set<string>>();
+  for (const row of atRiskDrafts) {
+    (inV1Drafts.get(row.id) ?? inV1Drafts.set(row.id, new Set()).get(row.id)!).add(row.status);
+  }
+  const atRisk = [...domainChanged].filter((id) => inV1Drafts.has(id));
+  const inActive = atRisk.filter((id) => inV1Drafts.get(id)!.has("active"));
   console.log(
     atRisk.length > 0
-      ? `\n!! ${atRisk.length} card(s) in an ACTIVE draft change domain: ${atRisk.join(", ")}`
-      : `\nNo card in an active draft changes domain.`,
+      ? `\n!! ${atRisk.length} card(s) in a version-1 draft change domain ` +
+          `(${inActive.length} in an ACTIVE one): ${atRisk.join(", ")}`
+      : `\nNo card in a version-1 draft changes domain.`,
   );
 
   const ids = [...changedIds];

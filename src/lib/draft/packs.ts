@@ -22,10 +22,13 @@ import { createRng, shuffle } from "./rng";
  * The card a draft carries around.
  *
  * Dealing reads only `id` and `type`. The fields past `domains` are for the
- * bots (see bots.ts), and every one is **required**, so a query that forgets a
- * column fails to compile rather than quietly handing the bots a neutral card —
- * the reasoning the Draftmancer export applies to rarity. They are read live
- * from `cards` on every replay, never snapshotted.
+ * bots and the export, and every one is **required**, so a query that forgets
+ * a column fails to compile rather than quietly handing the bots a neutral
+ * card — the reasoning the Draftmancer export applies to rarity.
+ *
+ * These are live rows from `cards`. Version-1 bots read `domains` from them on
+ * every replay; version-2 bots never see a `DraftCard` at all, only the
+ * `BotCard` frozen from one when the draft started (bot-inputs.ts).
  */
 export interface DraftCard {
   id: string;

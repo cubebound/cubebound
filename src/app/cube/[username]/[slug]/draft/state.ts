@@ -1,9 +1,14 @@
 import { getDraftCards, getDraftPicks } from "@/db/queries/drafts";
 import type { Draft } from "@/db/schema";
-import { storedDraftConfig, type DraftConfig } from "@/lib/draft/config";
-import { createDraft, type DraftState } from "@/lib/draft/engine";
+import { readBotInputs } from "@/lib/draft/bot-inputs";
+import {
+  BOT_INPUTS_KEY,
+  botVersionOf,
+  storedDraftConfig,
+  type DraftConfig,
+} from "@/lib/draft/config";
+import { applyPick, createDraft, type DraftState } from "@/lib/draft/engine";
 import type { DraftCard, PackGrid } from "@/lib/draft/packs";
-import { applyPick } from "@/lib/draft/engine";
 
 /**
  * Rebuilding live draft state from the stored row.
@@ -72,22 +77,39 @@ export async function restoreDraftState(
   }
 
   const config = configFrom(draft);
-  let state = createDraft({
-    config,
-    packs: hydratePacks(draft.packs, cardsById),
-    seed: draft.seed,
-    humanSeat: draft.humanSeat,
-  });
+  // Version 2 replays from the card inputs frozen at draft start, never from
+  // the live rows above, which only render. A version-2 draft without a sound
+  // snapshot cannot be replayed honestly, so it is not replayed at all.
+  let botInputs;
+  if (botVersionOf(config) === 2) {
+    botInputs = readBotInputs(draft.config[BOT_INPUTS_KEY], draft.packs);
+    if (!botInputs) {
+      return {
+        error:
+          "This draft's saved bot data is missing or damaged, so it can't be resumed. " +
+          "Start a new one from the cube.",
+      };
+    }
+  }
 
   const humanPicks = picks
     .filter((pick) => pick.seat === draft.humanSeat)
     .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
 
   // A stored pick that is no longer in its pack means the replay has diverged
-  // from the draft as it was played: card data the bots read changed under it,
-  // or a build replayed it with the wrong bot. Say so rather than landing on
-  // the error page.
+  // from the draft as it was played: card data version 1 reads changed under
+  // it, or a build replayed it with the wrong bot. Say so rather than landing
+  // on the error page. `createDraft` is inside for the same reason: it throws
+  // on a config or snapshot it cannot honour.
+  let state: DraftState;
   try {
+    state = createDraft({
+      config,
+      packs: hydratePacks(draft.packs, cardsById),
+      seed: draft.seed,
+      humanSeat: draft.humanSeat,
+      botInputs,
+    });
     for (const pick of humanPicks) {
       if (state.status === "complete") break;
       state = applyPick(state, pick.cardId).state;

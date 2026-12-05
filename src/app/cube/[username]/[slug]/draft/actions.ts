@@ -17,7 +17,9 @@ import {
 import type { Cube, Draft, User } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseCube, suspensionError } from "@/lib/cube-access";
+import { buildBotInputs, rarityQuality } from "@/lib/draft/bot-inputs";
 import {
+  BOT_INPUTS_KEY,
   CURRENT_BOT_VERSION,
   readDraftConfig,
   validateDraftConfig,
@@ -103,8 +105,14 @@ export async function startDraftAction(
     seed,
     // Snapshotted so a cube edited mid-draft — or different settings next
     // time — cannot change what was dealt. The bot version is stamped here,
-    // by the server, so the draft replays with the bot it was dealt against.
-    config: { ...config, botVersion: CURRENT_BOT_VERSION },
+    // by the server, so the draft replays with the bot it was dealt against,
+    // and what those bots know about each card is frozen beside it, so a sync
+    // cannot change a bot pick after the fact.
+    config: {
+      ...config,
+      botVersion: CURRENT_BOT_VERSION,
+      [BOT_INPUTS_KEY]: buildBotInputs(generated.packs, rarityQuality),
+    },
     packs: generated.packs.map((round) => round.map((pack) => pack.map((c) => c.id))),
     seats: config.seats,
     humanSeat: 0,
