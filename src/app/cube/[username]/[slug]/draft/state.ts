@@ -50,6 +50,9 @@ export function configFrom(draft: Draft): DraftConfig {
 export interface RestoredDraft {
   state: DraftState;
   cardsById: Map<string, DetailedCard>;
+  /** The human's picks in order, already read for the replay, so the page
+   *  builds the pool from these rather than reading them a second time. */
+  humanPicks: Awaited<ReturnType<typeof getDraftPicks>>;
 }
 
 /**
@@ -64,7 +67,8 @@ export async function restoreDraftState(
   draft: Draft,
 ): Promise<RestoredDraft | { error: string }> {
   const ids = draft.packs.flat().flat();
-  const cardsById = await getDraftCards(ids);
+  // Independent reads, so one round trip rather than two in a row.
+  const [cardsById, picks] = await Promise.all([getDraftCards(ids), getDraftPicks(draft.id)]);
 
   const missing = ids.filter((id) => !cardsById.has(id));
   if (missing.length > 0) {
@@ -83,7 +87,6 @@ export async function restoreDraftState(
     humanSeat: draft.humanSeat,
   });
 
-  const picks = await getDraftPicks(draft.id);
   const humanPicks = picks
     .filter((pick) => pick.seat === draft.humanSeat)
     .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
@@ -93,5 +96,5 @@ export async function restoreDraftState(
     state = applyPick(state, pick.cardId).state;
   }
 
-  return { state, cardsById };
+  return { state, cardsById, humanPicks };
 }

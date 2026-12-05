@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { type DraftConfig } from "@/lib/draft/config";
@@ -108,9 +109,9 @@ export default function CrackAPack({
   if (!signedIn) {
     return (
       <p className="text-sm text-muted">
-        <a href="/login" className="font-medium underline underline-offset-2">
+        <Link href="/login" className="font-medium underline underline-offset-2">
           Sign in
-        </a>{" "}
+        </Link>{" "}
         to use it. You don&rsquo;t need to own the cube.
       </p>
     );

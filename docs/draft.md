@@ -146,6 +146,21 @@ the bots smart; C adds the deck builder.
   (`draft_picks.board`) and keyed by `(round, pickNumber)` rather than card id,
   so two copies of one card move independently. Saving as a cube keeps the
   split: sidelined cards land in the new cube's sideboard section.
+- **A pick and a board move show on the click.** `draft-client.tsx` keeps the
+  pool in `useOptimistic` (`applyPoolEdit`): a picked card joins the mainboard
+  pile at once, and a pool card changes board at once, rolling back if the
+  action is refused or dropped. **The next pack cannot be shown early**: it
+  depends on what the bots took from packs the client never sees, so the pack
+  stays dimmed under "Bots picking…" until the server answers. The piles no
+  longer lock while a move is in flight, since there is nothing to wait for. An
+  optimistic legend shows its title alone for that moment, because a pack tile
+  carries no `champion`.
+- **What a pick costs on the server is one replay.** `restoreDraftState` reads
+  the dealt cards and the picks in parallel and hands the human picks back, so
+  the page builds the pool from them rather than reading them again, and the
+  draft switcher's list is read alongside the draft, scoped to this cube, with
+  pick counts done by the database (`listDraftsForUser`) rather than by
+  fetching every bot's pick row too.
 - **Card art degrades to the card name.** Images come straight from the source
   CDN and one occasionally fails; a blank tile in a pack you are choosing from
   is the worst place for that, so both the pack tiles and the pool piles fall

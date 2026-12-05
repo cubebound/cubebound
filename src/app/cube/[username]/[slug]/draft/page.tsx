@@ -6,7 +6,6 @@ import type { PoolCounts } from "@/components/draft-settings";
 
 import {
   getDraft,
-  getDraftPicks,
   getDraftPools,
   getLatestDraft,
   listDraftsForUser,
@@ -131,14 +130,17 @@ export default async function DraftPage({
   // `?draft=` opens a specific one — that is how a finished draft stays
   // reachable once a newer one exists. Someone else's draft is simply not
   // found, the same convention the actions use.
-  const requested = requestedId ? await getDraft(requestedId) : null;
-  const draft =
-    requested && requested.drafterId === current.profile.id && requested.cubeId === cube.id
+  // The switcher's list does not depend on which draft opens, so it is read
+  // alongside it, and only for this cube.
+  const [requested, forThisCube] = await Promise.all([
+    requestedId ? getDraft(requestedId) : getLatestDraft(cube.id, current.profile.id),
+    listDraftsForUser(current.profile.id, { cubeId: cube.id }),
+  ]);
+  const draft = !requestedId
+    ? requested
+    : requested && requested.drafterId === current.profile.id && requested.cubeId === cube.id
       ? requested
       : await getLatestDraft(cube.id, current.profile.id);
-
-  const history = await listDraftsForUser(current.profile.id);
-  const forThisCube = history.filter((entry) => entry.cubeId === cube.id);
 
   if (!draft || wantsNew) {
     // The settings panel does its own arithmetic from these counts, live as
@@ -171,14 +173,10 @@ export default async function DraftPage({
     );
   }
 
-  const { state, cardsById } = restored;
-
   // The pool is built from the stored picks rather than from engine state:
   // only the rows carry which board a card is on and the (round, pickNumber)
-  // that tells two copies of one card apart.
-  const humanPicks = (await getDraftPicks(draft.id))
-    .filter((pick) => pick.seat === draft.humanSeat)
-    .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
+  // that tells two copies of one card apart. The replay already read them.
+  const { state, cardsById, humanPicks } = restored;
 
   const pool: PoolCard[] = humanPicks.flatMap((pick) => {
     const card = cardsById.get(pick.cardId);
