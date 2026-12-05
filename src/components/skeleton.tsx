@@ -10,6 +10,8 @@
  * page doesn't jump when it arrives.
  */
 
+import { cardGrid } from "@/lib/ui";
+
 export function SkeletonLine({ className = "" }: { className?: string }) {
   return (
     <span
@@ -92,13 +94,85 @@ export function SkeletonCube() {
         <SkeletonLine className="h-8 w-20" />
         <SkeletonLine className="h-8 w-24" />
       </div>
-      <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-4 xl:grid-cols-8">
-        {Array.from({ length: 8 }, (_, column) => (
+      {/* The list view's own tiers (`COLUMN_GRID` in cube-table.tsx), so the
+          page does not reflow when it arrives. */}
+      <div className="mt-6 grid grid-cols-3 gap-3 md:grid-cols-4 lg:grid-cols-6">
+        {Array.from({ length: 6 }, (_, column) => (
           <div key={column} className="space-y-2">
             <SkeletonLine className="h-5 w-full" />
             {Array.from({ length: 6 + ((column * 3) % 5) }, (__, line) => (
               <SkeletonLine key={line} className="h-3.5 w-full" />
             ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The card browser: heading, the two-row filter bar, a grid of tiles.
+ *
+ * The grid is `cardGrid.auto` itself, imported from `src/lib/ui.ts` rather
+ * than through `CARD_GRID_CLASS`, which is exported from a client module and
+ * so is not a string on the server.
+ */
+export function SkeletonCardGrid({ tiles = 18 }: { tiles?: number }) {
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
+      <SkeletonLine className="h-8 w-32" />
+      <SkeletonLine className="mt-2 h-4 w-full max-w-xl" />
+      <div className="mt-4 mb-6 space-y-3 border-b border-line py-3">
+        <SkeletonLine className="h-10 w-full" />
+        <SkeletonLine className="h-9 w-full" />
+      </div>
+      <ul className={cardGrid.auto}>
+        {Array.from({ length: tiles }, (_, index) => (
+          <li key={index}>
+            <span className="block aspect-[5/7] animate-pulse rounded-lg bg-sunken" />
+            <SkeletonLine className="mt-1.5 h-5 w-3/4" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** A narrow form page: back link, heading, labelled fields, a button. */
+export function SkeletonForm({ width = "max-w-lg", fields = 4 }: { width?: string; fields?: number }) {
+  return (
+    <div aria-hidden className={`mx-auto w-full ${width} px-4 py-10 sm:px-6`}>
+      <SkeletonLine className="h-4 w-32" />
+      <SkeletonLine className="mt-3 mb-6 h-8 w-48" />
+      <div className="space-y-5">
+        {Array.from({ length: fields }, (_, index) => (
+          <div key={index} className="space-y-2">
+            <SkeletonLine className="h-4 w-24" />
+            <SkeletonLine className="h-10 w-full" />
+          </div>
+        ))}
+        <SkeletonLine className="h-10 w-32" />
+      </div>
+    </div>
+  );
+}
+
+/** The draft screen: back link and title, the three tabs, the settings panel. */
+export function SkeletonDraft() {
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
+      <SkeletonLine className="h-4 w-40" />
+      <SkeletonLine className="mt-3 h-8 w-28" />
+      <div className="mt-6 flex flex-wrap gap-2">
+        <SkeletonLine className="h-9 w-48" />
+        <SkeletonLine className="h-9 w-40" />
+        <SkeletonLine className="h-9 w-32" />
+      </div>
+      <div className="mt-6 grid max-w-3xl gap-4 sm:grid-cols-2">
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="space-y-2">
+            <SkeletonLine className="h-4 w-28" />
+            <SkeletonLine className="h-10 w-full" />
           </div>
         ))}
       </div>
