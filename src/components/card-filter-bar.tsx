@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 
 // Types only from the query layer — importing a *value* from there pulls
 // `src/db/index.ts` in behind it and bundles the postgres driver for the
@@ -168,7 +168,7 @@ function CheckRow({
 
 export default function CardFilterBar({
   options,
-  active,
+  active: serverActive,
   total,
   basePath,
   extraParams = {},
@@ -177,6 +177,15 @@ export default function CardFilterBar({
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  /**
+   * The filters as the reader has just set them, not as the server last
+   * rendered them. Every control reads this, so a ticked box shows ticked the
+   * moment it is clicked instead of after the results arrive, which read as a
+   * click that did not register. It also means a second quick click builds on
+   * the first: built from the server's value, it silently dropped it. React
+   * settles back onto `serverActive` when the navigation lands.
+   */
+  const [active, setActive] = useOptimistic(serverActive);
   const [q, setQ] = useState(active.q ?? "");
   /**
    * Whether the filter controls are showing on a phone. Below `sm` the eleven
@@ -224,18 +233,20 @@ export default function CardFilterBar({
       extraParams,
     ).toString();
     restoreScrollTo.current = window.scrollY;
-    startTransition(() =>
-      router.push(query ? `${basePath}?${query}` : basePath, { scroll: false }),
-    );
+    startTransition(() => {
+      setActive({ ...active, q, ...next, page: undefined });
+      router.push(query ? `${basePath}?${query}` : basePath, { scroll: false });
+    });
   }
 
   function clear() {
     setQ("");
     const query = new URLSearchParams(extraParams).toString();
     restoreScrollTo.current = window.scrollY;
-    startTransition(() =>
-      router.push(query ? `${basePath}?${query}` : basePath, { scroll: false }),
-    );
+    startTransition(() => {
+      setActive({});
+      router.push(query ? `${basePath}?${query}` : basePath, { scroll: false });
+    });
   }
 
   const sets = active.sets ?? [];

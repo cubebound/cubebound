@@ -167,6 +167,14 @@
   fixed width regardless of selection, the second row's wrap points at narrower
   viewports no longer depend on the filters either, which is the property that
   matters: a filter change must never change the layout.
+- **The controls show what the reader just chose, not what the server last
+  rendered.** `CardFilterBar` reads its filters through `useOptimistic` over
+  the `active` prop and sets them inside the navigation's transition, so a
+  ticked box is ticked on the click rather than when the results arrive, which
+  read as a click that had not registered. It also fixed a lost click: two
+  quick changes used to build the second URL from the stale server value,
+  dropping the first. The result count says "Searching…" while the page is in
+  flight.
 - Filter navigation must not throw away the reader's scroll position. `scroll: false` alone is not enough — the router still pulls the viewport to the top of the refreshed segment — so `CardFilterBar` captures `window.scrollY` before navigating and reapplies it when the transition settles.
 
 ## How often a card is cubed, on screen
