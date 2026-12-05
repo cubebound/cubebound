@@ -177,7 +177,7 @@ function CostCell({
                 // whole card, so the tooltip was covering better information
                 // than it carried. Truncation is visual only: the button's
                 // accessible name is still the full text.
-                className="min-w-0 flex-1 truncate rounded py-0.5 text-left text-xs text-ink hover:underline"
+                className="min-w-0 flex-1 truncate rounded py-1 text-left text-xs text-ink hover:underline sm:py-0.5"
               >
                 {row.card.name}
                 {row.distinguishBy && (

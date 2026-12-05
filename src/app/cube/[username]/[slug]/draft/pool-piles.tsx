@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import SharedCardArt from "@/components/card-art";
 import { cardThumb } from "@/lib/card-images";
@@ -102,6 +102,15 @@ function Pile({
   // because the stacking order is an inline style, and inline styles win over
   // classes — a hover class could never lift a card above its neighbours.
   const [raised, setRaised] = useState<number | null>(null);
+  /**
+   * Whether the tap in progress is a touch on a card that was not raised yet.
+   * A tap fires the emulated hover (raising the card) and then the click, so
+   * on a phone one tap used to move a stacked card before its name could be
+   * read, which the raise exists to show. A touch on a buried card now only
+   * raises it, and a second tap moves it. Recorded on `pointerdown`, which
+   * fires before the emulated hover; mouse and keyboard are unchanged.
+   */
+  const raiseOnly = useRef(false);
 
   return (
     <div className="min-w-0">
@@ -123,7 +132,17 @@ function Pile({
           >
             <button
               type="button"
-              onClick={() => onMove(card)}
+              onPointerDown={(event) => {
+                raiseOnly.current = event.pointerType === "touch" && raised !== index;
+              }}
+              onClick={() => {
+                if (raiseOnly.current) {
+                  raiseOnly.current = false;
+                  setRaised(index);
+                  return;
+                }
+                onMove(card);
+              }}
               onFocus={() => setRaised(index)}
               onBlur={() => setRaised((current) => (current === index ? null : current))}
               title={`${card.name}: ${actionLabel}`}

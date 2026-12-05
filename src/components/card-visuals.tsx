@@ -345,7 +345,9 @@ export function CardDetail({
               ref={closeRef}
               onClick={onClose}
               aria-label="Close"
-              className="rounded-md px-2 py-1 text-xl leading-none text-subtle hover:bg-hover"
+              // 44px square on a phone, where it is a thumb target; the compact size
+              // from `sm` up, where it is a pointer one.
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-xl leading-none text-subtle hover:bg-hover sm:size-auto sm:px-2 sm:py-1"
             >
               ×
             </button>

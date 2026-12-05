@@ -63,6 +63,10 @@
   that opens, which is where the section and printing controls already live.
   That is why `CubeSections` and `CubeTable` no longer take `onRemoveOne` or
   `busyKey`.
+- **A text-view row is 24px tall on a phone and 20px from `sm` up**
+  (`py-1 sm:py-0.5` on the name button). 20px is under the smallest
+  comfortable touch target, and a mis-tap there opens the wrong card's modal;
+  a pointer does not need the extra height, and density is the view's point.
 - **A text-view row shows its power cost as a count plus one domain dot**
   (`PowerCost` in `src/components/card-visuals.tsx`), right-aligned after the
   name. Power was invisible in both cube views before — it rendered only in the

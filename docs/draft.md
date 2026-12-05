@@ -140,7 +140,12 @@ the bots smart; C adds the deck builder.
   name along the top edge, whereas Riftbound puts it around 60% down, so a
   sliver shows cost and art but not the name. That is what makes the hover
   necessary rather than a nicety. Raising is React state, not a `hover:z-…`
-  class, because the stacking order is an inline style and inline styles win. One click is the whole
+  class, because the stacking order is an inline style and inline styles win.
+  **On touch, the first tap on a buried card only raises it**, and a second
+  moves it: a tap fires the emulated hover and the click together, so one tap
+  used to move a card before its name could be read. `pointerdown` records
+  whether the card was raised before the tap; mouse and keyboard are unchanged.
+  One click is the whole
   interaction — a card in the pack goes to the mainboard, a mainboard card goes
   to the sideboard, a sideboard card comes back. The board is stored per pick
   (`draft_picks.board`) and keyed by `(round, pickNumber)` rather than card id,
