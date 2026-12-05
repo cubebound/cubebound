@@ -120,7 +120,12 @@ approved mockup is <https://claude.ai/artifact/7BqUGzmQznbDfhWtjbv92Q>.
   `/login` and the destination is lost. Signed in, Create a cube (or Choose a
   username) leads and Browse cubes follows, and a "Your cubes" strip (three most
   recently edited, `omitCover`, linking on to `/cubes?tab=followed`) renders
-  only for an account that has cubes. What the page costs is in
+  only for an account that has cubes. It streams in under
+  `YourCubesStripPlaceholder`, its own shape, rather than a `null` fallback
+  that let it push every section below it down on arrival: three panels in a
+  row from `sm` up, where the count changes no height, and one on a phone,
+  where they stack and most accounts have one cube. An account with none sees
+  the placeholder collapse, the rarer case. What the page costs is in
   [page-speed.md](page-speed.md).
 
 ## How often a card is cubed

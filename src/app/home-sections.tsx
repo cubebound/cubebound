@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import CardArt from "@/components/card-art";
 import CubeResults from "@/components/cube-results";
+import { SkeletonLine } from "@/components/skeleton";
 import { searchCubes } from "@/db/queries/discovery";
 import { link, panel } from "@/lib/ui";
 
@@ -53,6 +54,31 @@ export const SECTION = "flex flex-col gap-5 border-t border-line py-10";
  * costs. Renders nothing for an account with no cubes yet; the hero's Create
  * button already covers that.
  */
+/**
+ * The strip's own shape while it loads, so it does not push the page down when
+ * it arrives (it used to stream in under a `null` fallback). Same section,
+ * heading and panel, with each text line's height held by an empty block. One
+ * panel on a phone, where they stack and most accounts have one cube; three
+ * from `sm` up, where they share a row and the count changes no height.
+ */
+export function YourCubesStripPlaceholder() {
+  return (
+    <section aria-hidden className={SECTION}>
+      <SectionHeading title="Your cubes" />
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {[0, 1, 2].map((index) => (
+          <li key={index} className={index > 0 ? "hidden sm:block" : undefined}>
+            <div className={`${panel} px-4 py-3`}>
+              <SkeletonLine className="my-0.5 h-5 w-2/3" />
+              <SkeletonLine className="mt-1.5 h-4 w-1/2" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export async function YourCubesStrip({ ownerId }: { ownerId: string }) {
   const cubes = await searchCubes({
     ownerId,

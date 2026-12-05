@@ -17,6 +17,7 @@ import {
   SECTION,
   SectionHeading,
   YourCubesStrip,
+  YourCubesStripPlaceholder,
 } from "./home-sections";
 
 // Title and description come from the layout's defaults; only the canonical is
@@ -113,7 +114,7 @@ export default async function Home({ searchParams }: PageProps<"/">) {
           deliberately no `loading.tsx` on this route: it would commit a 200
           ahead of the `?code=` redirect above. See docs/routes.md. */}
       {profile && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<YourCubesStripPlaceholder />}>
           <YourCubesStrip ownerId={profile.id} />
         </Suspense>
       )}
