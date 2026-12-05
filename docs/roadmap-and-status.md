@@ -117,6 +117,21 @@ open it rather than trusting this.
     about 85 times a day: a snapshot past its hour is held for 30 seconds
     instead of refused, and each real read is logged. Merged `43d672d`;
     see [discovery.md](discovery.md) and [monitoring.md](monitoring.md).
+6l. ✅ Count exports, added by the owner on 4 December 2026 to measure whether
+    the Draftmancer export and Crack-A-Pack are used: server-side Vercel Web
+    Analytics events for the Draftmancer file and a downloaded pack image, and
+    a client event for a copied deck list. Merged `3fd8706`; see
+    [monitoring.md](monitoring.md) and [exports.md](exports.md). Server events
+    need `VERCEL_WEB_ANALYTICS_ENDPOINT` set in Production to arrive.
+6m. ✅ Snappiness pass, added by the owner on 4 December 2026, who sees speed
+    as the site's edge over its competitors: optimistic filters, edits, picks
+    and Add to cube, parallel server reads, loading screens, client-switched
+    cube views and tabs, image priority, a card box that keeps its size, and
+    the Sort label on `/cards`. Merged `8ce7a75`, with `cec71a6` fixing a
+    `check:auth-flow` race that predated it. The details are in
+    [cube-views.md](cube-views.md), [cube-editor.md](cube-editor.md),
+    [card-browser.md](card-browser.md), [card-images.md](card-images.md) and
+    [draft.md](draft.md).
 
 **Next**
 
