@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useDeferredValue, useRef, useState } from "react";
 
 import { updatePrimerAction, type ActionState } from "@/app/cube/actions";
 import MarkdownToolbar, {
@@ -27,6 +27,10 @@ export default function PrimerEditor({
   const [draft, setDraft] = useState(primer ?? "");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const dirty = draft !== (primer ?? "");
+  // The preview parses and sanitizes the whole primer on every change. Fed the
+  // deferred copy, it re-renders at low priority, so a long primer never makes
+  // the textarea lag behind the keyboard; it catches up between keystrokes.
+  const preview = useDeferredValue(draft);
 
   return (
     <form action={formAction} className="space-y-3">
@@ -65,8 +69,8 @@ export default function PrimerEditor({
         <div className="min-w-0">
           <p className="mb-1 text-sm font-medium">Preview</p>
           <div className="min-h-[10rem] rounded-md border border-line p-4">
-            {draft.trim() ? (
-              <Primer markdown={draft} />
+            {preview.trim() ? (
+              <Primer markdown={preview} />
             ) : (
               <p className="text-sm text-subtle">Nothing written yet.</p>
             )}

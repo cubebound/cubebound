@@ -88,7 +88,9 @@
   in one rule, so the site's ~40 headings cannot drift apart and no heading
   needs its own `tracking-tight`. Inter carries the dense card tables on
   purpose: character at 12–14px is noise. Geist Mono stays for the error
-  digest, the cube URL on Settings and `.primer code`.
+  digest, the cube URL on Settings and `.primer code`, and is **not
+  preloaded** (`preload: false`): those are rarely on a first view, so a
+  preload put a font download ahead of every page for nothing.
 - **Dark is the default, and the theme is a cookie, not a media query.** The
   card art is dark-bordered on a dark frame, so a light page puts a bright
   margin around every image. `resolveTheme` in `src/lib/theme.ts` falls back to

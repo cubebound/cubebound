@@ -179,7 +179,9 @@
   http/https/mailto. `npm run check:primer-safety` renders hostile markdown
   through the real component and fails if anything executable survives — run it
   after touching that component. The public cube view renders the primer with
-  the same component.
+  the same component. The editor's live preview reads the draft through
+  `useDeferredValue`, so parsing a long primer on every change never makes the
+  textarea lag behind the keyboard.
 - **The primer editor has a formatting toolbar, and it is a toolbar rather than
   a WYSIWYG editor.** The primer is stored as markdown and rendered with
   `rehype-sanitize` and no `rehype-raw`, so a rich-text surface would have to

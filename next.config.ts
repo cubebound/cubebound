@@ -99,4 +99,15 @@ export default withSentryConfig(nextConfig, {
   // trace is readable in Sentry without shipping our source to the browser.
   widenClientFileUpload: true,
   sourcemaps: { deleteSourcemapsAfterUpload: true },
+
+  // Leave out of the browser bundle what this site never runs: the SDK's own
+  // debug logging, and Session Replay's recorder pieces. Replay is off on
+  // purpose (docs/monitoring.md: it would record unlisted cube names), so its
+  // code was shipped to every visitor for nothing.
+  bundleSizeOptimizations: {
+    excludeDebugStatements: true,
+    excludeReplayIframe: true,
+    excludeReplayShadowDom: true,
+    excludeReplayWorker: true,
+  },
 });
