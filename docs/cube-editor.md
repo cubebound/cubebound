@@ -219,6 +219,16 @@
   slot, add one to the target — and both merge into whatever is already there
   rather than dropping the copy being moved. Never write an action that moves a
   whole row when the UI is showing individual copies.
+- **Moving and removing a copy from the detail modal show on the click.**
+  `cube-contents.tsx` keeps the rows in `useOptimistic` and applies the same
+  take-one-add-one rule as the action (`applyEdit`), so the list and the modal
+  change before the editor re-renders; a refused or dropped request rolls back
+  when its transition ends, and the modal's fallback lookup in
+  `cube-sections.tsx` finds the card where it really is. **Switching printing
+  still waits**: the new printing's name and art are not on the client, so an
+  optimistic swap would show the old art under the new id. A new per-copy
+  control belongs in `applyEdit` only if its result is fully known from the row
+  on screen.
 - The text view labels rows with their printing id only when a card sits in one
   section under more than one printing (`ambiguousBaseIds`); otherwise the
   names alone are unambiguous and the ids are noise.
