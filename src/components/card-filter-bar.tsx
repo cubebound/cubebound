@@ -535,19 +535,30 @@ export default function CardFilterBar({
           )}
         </select>
 
-        <select
-          name="sort"
-          aria-label="Sort by"
-          value={active.sort ?? defaultSort}
-          onChange={(event) => navigate({ sort: event.target.value as CardSort })}
-          className={controlClass}
+        {/* Labelled on the control itself. Bare, "Most played" sat among the
+            filters and read as one, as if it narrowed the results to popular
+            cards, which on a phone, where the controls wrap into a stack, was
+            the only reading on offer. The word "Sort" says it reorders.
+            The ring goes on the box, as on /welcome, so it takes in the word
+            as well as the select; the select gives up its own for it. */}
+        <label
+          className={`${controlClass} flex cursor-pointer items-center gap-1.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent-strong`}
         >
-          {CARD_SORTS.map((value) => (
-            <option key={value} value={value}>
-              {CARD_SORT_LABELS[value]}
-            </option>
-          ))}
-        </select>
+          <span className="text-subtle">Sort</span>
+          <select
+            name="sort"
+            aria-label="Sort by"
+            value={active.sort ?? defaultSort}
+            onChange={(event) => navigate({ sort: event.target.value as CardSort })}
+            className="h-full bg-transparent text-ink focus-visible:outline-none"
+          >
+            {CARD_SORTS.map((value) => (
+              <option key={value} value={value}>
+                {CARD_SORT_LABELS[value]}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <label
           className="flex h-9 cursor-pointer items-center gap-2 px-1 text-sm text-muted"

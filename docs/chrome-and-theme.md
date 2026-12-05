@@ -56,6 +56,8 @@
   `/welcome` username field is that case: its prefix and input take one
   `focus-within:` ring on the wrapper and the input opts out of its own, because
   the global ring around the input alone left the prefix looking outside the box.
+  The card filter bar's **Sort** box is the same case, with
+  `has-[:focus-visible]:` on the wrapper so a mouse click still paints nothing.
 - **One cursor rule in `globals.css` gives every button a pointer**, next to
   that focus rule and there for the same reason. **Tailwind v4's Preflight
   leaves `<button>` on the browser default of `cursor: default`; v3 set

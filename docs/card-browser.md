@@ -111,6 +111,10 @@
 - **Sorting is `?sort=` over set, played ("Most played", see below), name,
   energy, type and rarity.** `CARD_SORTS` order is the dropdown's order, and
   "Most played" sits second because at the bottom of the list nobody found it.
+  **The dropdown carries a visible "Sort" label inside its box.** Bare, "Most
+  played" sat among the filters and read as one, as if it narrowed the results
+  to popular cards, which was the only reading on offer once the controls
+  stacked on a phone.
   **`/cards` opens on most played** (`DEFAULT_CARD_SORT`): someone browsing
   cards is usually choosing what to cube, and "what does everyone run" is the
   most useful first screen. **The editor's browse view stays on set order**,
