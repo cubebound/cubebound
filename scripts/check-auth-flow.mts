@@ -175,8 +175,14 @@ async function run(): Promise<string[]> {
     button.form.requestSubmit();
     return true;
   })()`);
-  await new Promise((r) => setTimeout(r, 1500));
-  const afterSignOut = await snapshot();
+  // Polled, not slept: the sign-out POST alone takes about 1.5s on a dev
+  // server, and a fixed 1.5s wait read the nav before it landed, failing about
+  // two runs in three on master with nothing wrong.
+  let afterSignOut = await snapshot();
+  for (let i = 0; i < 40 && !afterSignOut.nav.includes("Sign in"); i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    afterSignOut = await snapshot();
+  }
   await page.close();
 
   const failures: string[] = [];

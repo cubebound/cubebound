@@ -50,7 +50,9 @@ the write instead of sleeping a fixed budget. `check:primer-toolbar` waits the
 same way on its own button. `check:auth-flow` and
 `check:magic-link` still use readyState, which is fine only because `/welcome`
 and `/login` have no loading boundary — **adding one to either route means
-fixing those checks the same way.**
+fixing those checks the same way.** `check:auth-flow` does poll for the nav after
+signing out, for ten seconds: the sign-out POST takes about 1.5s on a dev
+server, and the fixed 1.5s sleep it replaced failed two runs in three.
 
 **The CDP plumbing is shared; the readiness wait is not.** `scripts/lib/chrome.ts`
 holds the target lookup, the socket, the reply map and `evaluate`, which the
