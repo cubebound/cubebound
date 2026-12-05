@@ -2,7 +2,7 @@
 
 ## Filters, sorting and caching
 
-- Filter dropdowns are built from the **distinct values actually in the DB**, then sorted by the canonical lists in `src/lib/riftbound.ts` with unrecognized values kept at the end (`sortByCanonical`). A new set's new rarity therefore appears without a code change — `Promo` already does, and is not in `RARITIES`. That is also why sorting asserts on a **rank**, not a value: "sort by rarity ends at Showcase" is wrong, because `Promo` sorts after it.
+- Filter dropdowns are built from the **distinct values actually in the DB**, then sorted by the canonical lists in `src/lib/riftbound.ts` with unrecognized values kept at the end (`sortByCanonical`). A new set's new rarity therefore appears without a code change, sorted after everything `RARITIES` names. That is also why sorting asserts on a **rank**, not a value: "sort by rarity ends at Showcase" holds only until a rarity outside the list arrives, as `Promo` did while the promo sets were offered.
 - **Tokens are not cards, so no view of the pool shows one.** Recruit, Sprite,
   Gold and the rest are rows in `cards` because the source serves them, but
   nobody builds a cube out of them. `searchCards` (through `buildWhere`),
@@ -12,10 +12,12 @@
   `isTokenCard` in `src/lib/card-ids.ts`, mirrored in SQL by
   `tokenCard`/`realCard` in `src/db/queries/cards.ts`, which binds the same
   `TOKEN_ID_PATTERN` so there is one source for both. **A token is supertype
-  `Token` *or* a `SET-Tnn` id, and both halves are needed**: production holds
-  retired-riftscribe token rows (`UNL-T0n`, see [card-data.md](card-data.md))
-  with a null supertype that dev does not, so a supertype-only rule passes
-  every check on dev and still leaks tokens in production. **The SQL compares
+  `Token` *or* a `SET-Tnn` id, and both halves are needed**: a row keeps
+  whatever the source that last wrote it said, and the retired riftscribe
+  source wrote its token rows (`UNL-T0n`, see [card-data.md](card-data.md))
+  with a null supertype. Production held six that dev never did, so a
+  supertype-only rule passed every check on dev and still leaked tokens in
+  production. **The SQL compares
   with `is not distinct from`, never `=`**: an ordinary card's supertype is
   null, so `=` turns the whole negation null and every ordinary card silently
   drops out of the browser. A card merely *named* after a token ("Recruit the
@@ -23,6 +25,29 @@
   unfiltered** (`getCardById`, `getCardsByIds`, `getPrintings*`), so a token
   already sitting in a cube can still be shown, removed and logged. What the
   add paths do about tokens is in [cube-editor.md](cube-editor.md).
+- **Retired promo printings are not offered either, by the same reads and one
+  more rule.** `offeredCard` is `realCard` and not `retiredPrinting`
+  (why the promos are retired but kept is in [printings.md](printings.md)), and
+  it is what `buildWhere`, `quickSearchCards`, every `readFilterOptions` branch
+  (so no OPP, PR or JDG set option and no `Promo` rarity), `getImportCatalog`,
+  the starter lists, `getCardIdentities` and the card page's representative
+  printings (`pickRepresentatives`, `readRepresentativeCardsByKeys`) filter on, so a promo has no card page and no sitemap entry. The printing
+  picker's lists, `getPrintingsForBases` and `getPrintings`, leave retired
+  printings out (tokens need no such rule there, since they group only with
+  tokens), and the printing count `getCubeCards` returns does
+  the same so its badge never promises a printing nobody can pick. It comes
+  from `getCardPool`'s window count, or for a card synced in since the pool
+  filled from `getBrowseCardsByIds`, whose subquery applies `retiredSetCode` to
+  `alt.set_code` because `retiredPrinting` is qualified
+  `"cards"` and would bind to the outer row ([database.md](database.md)).
+  `getCardPool` itself is unfiltered, tokens and retired printings included,
+  because it backs a by-id read.
+  **`realCard` alone stays where a retired printing must still count as its
+  card**: cloning copies what a cube holds, and popularity counts a cube's copy
+  by the card it is. `getCardById` and `getCardsByIds` stay unfiltered for
+  both rules, so a promo already in a cube can still be shown and removed; so
+  do draft state, `pack.png`, a past draft's exports and the change log,
+  because a draft that dealt a promo has to replay.
 - **Set, domain, rarity and energy are multi-select; they OR within a filter and
   AND across filters.** Ticking Fury and Calm means either — an AND would return
   only dual-domain cards, a much rarer question. The URL keys stay **singular and
@@ -43,37 +68,53 @@
 - **An implausible read is served but never cached, and is reported.**
   `looksLikeFilterOptions` rejects an all-digits entry where a name belongs. The
   five-minute memo is what turned that momentary fault into five minutes of
-  wrong data on one instance, so a suspect read now skips the cache and calls
-  `Sentry.captureMessage`. Serving it beats a 500 on the card browser; caching
+  wrong data on one instance, so a suspect read now skips the cache (it is the
+  memo's `cacheIf`) and calls `Sentry.captureMessage`. Serving it beats a 500 on the card browser; caching
   it does not.
 - **`getFilterOptions` is memoised in-process for five minutes**
   (`CARD_POOL_TTL_MS`). It used to fire six concurrent queries on every
   card-browser load and exhausted the connection pool in production — see
-  "Page speed". It is **one statement** now, a `union all` over a `kind`
+  [page-speed.md](page-speed.md). It is **one statement** now, a `union all` over a `kind`
   discriminator, so a memo miss costs one connection rather than six; the memo
   still earns its place, because a burst spins up cold instances that each pay
   it. Fold new filter lists into that statement rather than adding a query
   beside it. The values
   describe the card pool, so they only change when `sync-cards` runs and a new
-  set appears within five minutes of a sync with nobody doing anything. It is a
-  plain module-level memo rather than a framework cache deliberately: no
-  revalidation story to get wrong, and a cold instance simply reads once.
+  set appears within five minutes of a sync with nobody doing anything. It is
+  an in-process `memoize` only, deliberately **not** behind `sharedCache`
+  ([page-speed.md](page-speed.md)): its `cacheIf` guard below runs in the memo,
+  after a shared layer would already have stored a bad read for every instance
+  for hours. The result is small, so a cold instance reading it once costs
+  little egress.
 - **The unfiltered first page of `/cards` is memoised the same way and for the
   same reason** — it is the identical 60 rows for every visitor, on the page
-  people land on, and it counts across all 1,288 rows before returning any of
+  people land on, and it counts across the whole pool before returning any of
   them. **Only the opening views are cached**: no filter or page number, in
   printed order or most played (the two orders a page opens in), so at most
-  four entries and no way for a crafted querystring to grow the map. Anything else reads through. The cached object is
+  four entries and no way for a crafted querystring to grow the map. Anything else reads through.
+  They stay in-process only too, not behind `sharedCache`: the most-played page
+  is ordered by the popularity snapshot, which is already up to an hour old,
+  and a shared layer on top would stack the staleness. The cached object is
   shared between requests, so nothing may mutate it — callers render it and
   nothing more; if that changes, copy on read.
 - **A set's printed name comes from the stored raw payload**
-  (`data->'card'->'set'->>'label'`), not a lookup table, so a newly synced set
-  names itself like every other filter value. Ordered
-  by **name**, not code: the codes interleave promos through the real sets
-  (JDG, OGN, OGS, OPP, PR…), which reads as no order at all.
+  (`data->'card'->'set'->'value'->>'label'`, Riot's gallery's path; its own
+  `set.label` is the caption "Card Set", and reading that labelled every set
+  "Card Set"), not a lookup table, so a
+  newly synced set names itself like every other filter value. Riftcodex's
+  `set.label` is no longer read: only the retired promo rows carry that shape,
+  and `offeredCard` leaves them out (checked against production, 23 October
+  2026). A source that nests the label anywhere else shows its sets as bare
+  codes, so a new adapter means a new path here. Ordered
+  by **name**, not code: codes read as no order at all, and a set's name is
+  what anyone looks for.
 - **Sorting is `?sort=` over set, played ("Most played", see below), name,
   energy, type and rarity.** `CARD_SORTS` order is the dropdown's order, and
   "Most played" sits second because at the bottom of the list nobody found it.
+  **The dropdown carries a visible "Sort" label inside its box.** Bare, "Most
+  played" sat among the filters and read as one, as if it narrowed the results
+  to popular cards, which was the only reading on offer once the controls
+  stacked on a phone.
   **`/cards` opens on most played** (`DEFAULT_CARD_SORT`): someone browsing
   cards is usually choosing what to cube, and "what does everyone run" is the
   most useful first screen. **The editor's browse view stays on set order**,
@@ -130,6 +171,14 @@
   fixed width regardless of selection, the second row's wrap points at narrower
   viewports no longer depend on the filters either, which is the property that
   matters: a filter change must never change the layout.
+- **The controls show what the reader just chose, not what the server last
+  rendered.** `CardFilterBar` reads its filters through `useOptimistic` over
+  the `active` prop and sets them inside the navigation's transition, so a
+  ticked box is ticked on the click rather than when the results arrive, which
+  read as a click that had not registered. It also fixed a lost click: two
+  quick changes used to build the second URL from the stale server value,
+  dropping the first. The result count says "Searching…" while the page is in
+  flight.
 - Filter navigation must not throw away the reader's scroll position. `scroll: false` alone is not enough — the router still pulls the viewport to the top of the refreshed segment — so `CardFilterBar` captures `window.scrollY` before navigating and reapplies it when the transition settles.
 
 ## How often a card is cubed, on screen
@@ -167,7 +216,7 @@ only how those numbers reach a page.
   image and the name both open `CardDetail`, with its own popularity line, so a
   reader can judge a card without leaving the page; the arrow in the last column
   goes to that card's own page and is drawn only when it clears the owner floor.
-  That is why `getRepresentativeCardsByKeys` returns full `BrowseCard`s rather
+  That is why `getRepresentativeCards` returns full `BrowseCard`s rather
   than a narrow row: the box shows rules text and full art, and fetching them on
   click would put a spinner where the reader is already waiting.
 - **The "With {card}" and "Overall" dials are filled from the rounded label,
@@ -192,7 +241,8 @@ only how those numbers reach a page.
   is the one worth having: the canonical spelling is the *only* one that
   resolves, so `/cards/Unit/Kaisa` 404s instead of becoming a second URL for one
   page. It costs a whole-pool read, `getCardIdentities`, memoised on
-  `CARD_POOL_TTL_MS` like the filter options and wrapped in `cache()` as
+  `CARD_POOL_TTL_MS` like the filter options, shared across instances behind
+  that for an hour ([page-speed.md](page-speed.md)), and wrapped in `cache()` as
   `loadCardIdentities` because the layout, the metadata and the page each ask
   for it. `check:printings` asserts those paths are unique across the pool and
   identical across a card's printings: a collision would make one of the pair
@@ -243,15 +293,23 @@ only how those numbers reach a page.
 Outside the editor, the detail box on `/cards` and on a card page carries
 `AddToCube` (`src/components/add-to-cube.tsx`) as its `footer`: "Add to {cube}
 · Change" and an Add button, for a signed-in owner. Signed out, it renders
-nothing.
+nothing and sends no request.
 
-- **The target is resolved when the box opens, in one request, not when the
-  page renders.** `addTargetAction` answers `signedOut`, or the target cube and
-  how many copies of the card it holds, counted across printings by `base_id`.
-  The root layout already verifies the viewer for the nav, so deciding at render
-  time would be a second auth call on every `/cards` load for a control most
-  visitors never touch. With no session cookie the signed-out answer costs no
-  network call.
+- **Whether to show the control is decided at render; which cube it targets is
+  resolved when the box opens.** Both pages read `loadViewer()` in their
+  existing `Promise.all` and pass `signedIn` down through `CardGrid` /
+  `PairingTable`. That costs nothing, because the nav already asked in the same
+  request (see [page-speed.md](page-speed.md)). The target stays lazy:
+  `addTargetAction` answers with the target cube and how many copies of the
+  card it holds, counted across printings by `base_id`, in one request on open,
+  because most visitors never touch the control. The split exists because the
+  first version decided everything on open and rendered nothing while it
+  waited, so the control's two rows arrived about a second later and the box,
+  which is vertically centred, visibly jumped. **Every signed-in state
+  (loading, failed, no cube, ready) renders the same two rows** (`Rows`: a
+  `min-h-9` row and a `min-h-4` hint line), loading as "Add to" with a
+  skeleton and a disabled Add, so the box keeps its height and position from
+  open to resolution. A new state must keep that shape.
 - **The default is the cube the reader last had open, and the server decides
   whether that still counts.** The editor page renders `RememberCube`, which
   writes the cube id to `localStorage` (`cubebound:last-cube`); choosing or
@@ -265,6 +323,11 @@ nothing.
   waits to be asked; `cubeCopiesAction` re-reads the count after a switch.
   `listCubeChoices` is deliberately not `searchCubes`: a picker shows no card
   count and no cover, and those are what that query costs.
+- **Add counts the copy and says "Added" on the click**, then confirms with
+  the server; a refusal or a dropped request takes the copy back off and shows
+  why. Waiting on the action's auth, ownership, insert and change log before
+  answering was pure delay for one row whose outcome the reader can see. The
+  button stays live, since each press is its own copy.
 - **The add itself is the editor's `addCardAction`**, so this is one more add
   path under the guards [cube-editor.md](cube-editor.md) describes rather than a
   new one: ownership, suspension, the token refusal, the default section and the

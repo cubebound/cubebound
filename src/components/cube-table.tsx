@@ -1,6 +1,5 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 
 import CardHoverPreview, {
   useCardPreview,
@@ -29,36 +28,15 @@ import { COLORLESS, DOMAIN_COLORS } from "@/lib/riftbound";
  * Squeezing every column onto one row was the alternative and it does not work
  * here: a cube spanning 18 domain combinations left each column ~63px, which
  * truncated names to about six characters.
+ *
+ * The widest tier is six because there are six domains: from 1024px they
+ * share the first row, edge to edge, and Colorless and the pair columns —
+ * which in Main hold a handful of cards, since two-domain cards are mostly
+ * legends — wrap beneath them rather than each narrowing every domain column.
+ * Six at 1024px is about 150px a column, which a card name survives.
  */
-const COLUMN_TIERS = [
-  { from: 1280, columns: 8 },
-  { from: 768, columns: 4 },
-  { from: 0, columns: 3 },
-] as const;
+const COLUMN_GRID = "grid-cols-3 md:grid-cols-4 lg:grid-cols-6";
 
-function maxColumnsFor(width: number): number {
-  return COLUMN_TIERS.find((tier) => width >= tier.from)?.columns ?? 3;
-}
-
-function subscribeToWidth(onChange: () => void): () => void {
-  window.addEventListener("resize", onChange);
-  return () => window.removeEventListener("resize", onChange);
-}
-
-/**
- * Read through `useSyncExternalStore` rather than an effect: it keeps the value
- * out of render-time state (which the compiler lint rejects) and gives the
- * server a defined snapshot instead of a hydration mismatch.
- */
-function useMaxColumns(): number {
-  return useSyncExternalStore(
-    subscribeToWidth,
-    () => maxColumnsFor(window.innerWidth),
-    // Widest tier on the server: desktop is the common case, so this is the
-    // layout least likely to visibly correct itself after hydration.
-    () => 8,
-  );
-}
 
 /**
  * Type subgroups inside a domain column, so the main section reads
@@ -199,7 +177,7 @@ function CostCell({
                 // whole card, so the tooltip was covering better information
                 // than it carried. Truncation is visual only: the button's
                 // accessible name is still the full text.
-                className="min-w-0 flex-1 truncate rounded py-0.5 text-left text-xs text-ink hover:underline"
+                className="min-w-0 flex-1 truncate rounded py-1 text-left text-xs text-ink hover:underline sm:py-0.5"
               >
                 {row.card.name}
                 {row.distinguishBy && (
@@ -238,7 +216,6 @@ export default function CubeTable({
    *  mixes types; the others are single-type already. */
   groupByType?: boolean;
 }) {
-  const maxColumns = useMaxColumns();
   const preview = useCardPreview();
 
   // column -> subgroup -> cost -> cards. Non-main sections use a single
@@ -273,16 +250,23 @@ export default function CubeTable({
   // Columns beyond what a row holds wrap onto the next row and the page scrolls
   // vertically; there is never a horizontal scrollbar, and a column never
   // shrinks below its tier to force everything onto one line.
-  const perRow = Math.min(present.length, maxColumns);
-  const gridTemplateColumns = `repeat(${perRow}, minmax(0, 1fr))`;
-  // Without a ceiling, a section with fewer columns than the tier allows
-  // (Battlefields has one) would stretch them across the whole page and stop
-  // lining up with the section above it.
-  const maxWidth = `${perRow * 11}rem`;
+  //
+  // Every section lays out on the tier's full track count, whether or not it
+  // fills them, so the grid always spans the page and a column is the same
+  // width in every section: Battlefields' one column sits under Fury at
+  // Fury's width. That replaced a `columns × 11rem` cap, which kept short
+  // sections from stretching but also stopped Main at ~700px on a tablet or
+  // mid-width desktop and left the rest of the page empty.
+  //
+  // The tiers are CSS breakpoints, not a width read in JavaScript (768 and
+  // 1024 are exactly `md` and `lg`). Read in JavaScript, the server had to
+  // guess a width, guessed desktop, and every phone drew six columns and then
+  // snapped to three on hydration, on the default view. `grid-cols-N` is
+  // `repeat(N, minmax(0, 1fr))`, the same tracks as before.
 
   return (
     <div>
-      <div className="grid gap-3" style={{ gridTemplateColumns, maxWidth }}>
+      <div className={`grid gap-3 ${COLUMN_GRID}`}>
         {present.map((column) => {
           const bySubgroup = columns.get(column)!;
           const allCards = [...bySubgroup.values()].flatMap((byCost) =>
@@ -349,7 +333,7 @@ export default function CubeTable({
           );
         })}
       </div>
-      <CardHoverPreview target={preview.target} />
+      <CardHoverPreview preview={preview} />
     </div>
   );
 }

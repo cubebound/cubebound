@@ -16,8 +16,17 @@
   it to anyone who guessed the URL, which is exactly what the page's 404
   prevents. Unlisted cubes *do* get their real preview: they are meant to be
   shared by link, and a link that previews as nothing defeats the point.
+- **The site-wide card draws the home hero's fan**: `loadHeroCards`, the same
+  daily picks ([discovery.md](discovery.md)), refetched through `cardShareImage`
+  because the hero's `src` is WebP. **It is three cards or none**, since a fan
+  of two reads as a mistake, and any failure (database, snapshot, CDN) degrades
+  to a text-only card with a large mark rather than a 500, which a scraper would
+  cache. **Everything that matters sits down the centre**, because Google's
+  result thumbnail is roughly a square centre crop of the `og:image`; the
+  tagline at full width is for the platforms that show all of it.
 - Previews carry `s-maxage=86400, stale-while-revalidate=604800`. Rendering one
-  costs a DB read plus a fetch of the cover art, and chat clients re-scrape.
+  costs a DB read plus a fetch of the cover art (three, for the site-wide fan),
+  and chat clients re-scrape.
 - **`metadataBase` is resolved per request** from `resolveSiteUrl`, the same
   helper the magic links use. Scrapers only fetch absolute `og:image` URLs, so a
   wrong base means no preview at all — and production, previews and localhost
@@ -35,13 +44,31 @@
   [moderation.md](moderation.md)), rather than by a second copy of it. The owner
   entries are derived from those same cube rows, so a cube that drops out takes
   its owner's profile with it.
+- **`robots.ts` also disallows URL variants and the tool routes under a cube,
+  to save compute rather than to hide anything.** Every route is dynamic, so
+  each variant a crawler fetches is a full render plus a middleware invocation
+  against the Vercel CPU budget ([monitoring.md](monitoring.md)), and the
+  canonical below already makes the bare path the one indexed. The variants
+  are a cube's `?tab=` and `?view=`, `/cards` and `/explore` with any query,
+  and a profile's `?q=` and `?page=`; the tool routes are draft (which covers
+  `draftmancer.txt`), edit, settings and `pack.png`, each per-viewer, a 404
+  for a crawler, or a download. **Bare pages, card pages and every
+  `/opengraph-image` must stay allowed, because Twitterbot obeys robots.txt.**
+  A first draft used `/u/*?`, which matched `/u/<name>/opengraph-image?<hash>`
+  and would have broken profile link previews on X; that is why the profile
+  rules name their parameters. Next's preview hash is bare hex with no `=`, so
+  no parameter-naming rule can match a preview. `check:share-previews` matches
+  rules the way Google and X do (`*` is any run, a rule is a prefix) and fails
+  if one catches an advertised `og:image` or a bare cube or profile page, or
+  if a cube's `?tab=` variant stops being disallowed.
 - **Every indexable route declares a canonical, and it is always the bare
   path.** Each one has query-string variants serving the same content — `?view=`
   and `?tab=` on a cube, the whole filter surface on `/cards`, `?q=`/`?sort=`/
   `?page=` on `/explore`, and the `?code=…` auth near-miss on `/`. Without a
   canonical each variant is a separate URL competing with the others, and on a
   site this size the signal is thin enough already. Nothing is lost by
-  consolidating: every page worth crawling is in the sitemap. Canonicals resolve
+  consolidating: every page worth crawling is in the sitemap, and the robots
+  rules above keep crawlers from fetching most variants at all. Canonicals resolve
   against the per-request `metadataBase`, so a preview deployment self-references
   rather than claiming to be production. **A private cube returns before this**,
   from the same early exit that keeps its name out of a link preview, so the
@@ -76,8 +103,9 @@
   because the cube page and these pages both call it, and its canonical is bare
   like everything else. **It has no `opengraph-image`**, so a share falls back to
   the site-wide card: there is no cover art and nothing cube-specific to draw,
-  and a per-card render would cost a DB read and a card-art fetch every time a
-  chat client re-scraped one.
+  and a per-card render would cost a DB read and a card-art fetch for every card
+  page a chat client re-scraped, where every card page shares the one cached
+  site-wide render.
 - **Page titles carry the words people search, not just the brand.** The
   homepage default was `cubebound.gg`, which ranked for nothing because nobody
   searches a brand they have not heard of; it is now
@@ -96,7 +124,9 @@
   page states the count in prose ("we set five
   kinds of cookie"), so **adding one is a two-line edit there, in the same
   commit**; "analytics"
-  is the Vercel Analytics component in the root layout; and its deletion
+  is the Vercel Analytics component in the root layout plus the export events
+  [monitoring.md](monitoring.md) lists, whose every property the page names;
+  and its deletion
   section points at the self-serve button on `/settings` and names the one
   record that survives a deletion. Dishonesty is that page's only real failure
   mode: promising a button that does not exist, building one it never mentions,

@@ -8,7 +8,7 @@ one MCP config.
 
 | Agent | Use it for | Notes |
 | --- | --- | --- |
-| `gate` | Running the seventeen-script manual gate before a deploy or after a card sync | Carries the PowerShell runbook, the Chrome-on-:9222 launch, and the two transient failures. **Dev only.** |
+| `gate` | Running the manual gate before a deploy or after a card sync | Carries the PowerShell runbook, the Chrome-on-:9222 launch, and the two transient failures. **Dev only.** |
 | `data` | Any question about real usage — how many cubes, how many empty, how many drafts finish | Read-only by rule and by credential. Starts from `npm run stats`, falls back to `npm run prod-read`. |
 | `planner` | Turning a roadmap item into an implementation plan before writing code | Must cite the conventions here that constrain the change, and name the checks that cover it. |
 | `docs` | Keeping the docs true after a change | Enforces the same-commit rule below. Counts and tables are where it goes stale. |
@@ -111,3 +111,10 @@ matters most — handing back code that does not compile. Lint stays with CI and
 Analytics queries, which is the other half of the usage picture `stats` cannot see:
 which pages people actually open. **Both need `/mcp` run once interactively to
 authenticate** — that cannot be done from a non-interactive session.
+
+**Traffic and event totals come from the Vercel MCP in the main session**:
+`aggregate_pageviews`, `count_events` and `aggregate_events` on project
+`cubebound` (the export events are listed in [monitoring.md](monitoring.md)).
+**`data` cannot answer them.** It has no MCP tools, and its read-only guarantee
+is the database role's credentials, which says nothing about an OAuth session to
+Vercel; widening it is the owner's call, not one to make while doing something else.

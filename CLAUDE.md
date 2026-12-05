@@ -196,8 +196,17 @@ decides when work goes live. Asked, merge each branch `--no-ff`, add a separate
   nothing in between it reaches `error.tsx` — so a lost packet replaces the
   whole page with "Something broke". That is what Sentry `JAVASCRIPT-NEXTJS-7`
   (`TypeError: Load failed`, WebKit's wording for a failed `fetch`) is.
-  `follow-button.tsx`, `cover-picker.tsx`, `import-cards.tsx` and
-  `draft-client.tsx`'s `runAction` each catch it.
+  Awaited bare outside a transition it fails differently but no better: the
+  rejection goes unhandled and the busy flag the caller set stays on, so the
+  control freezes. Four editor call sites shipped that way, as Sentry
+  `JAVASCRIPT-NEXTJS-9` and `-2`. **Outside `useActionState`, call an action
+  through `callAction` in `src/lib/call-action.ts`**, which sends both
+  failures to one `onError`, returns null on either and re-throws a redirect.
+  It also tells a tab left open across a deploy to reload: its action ids are
+  the old build's, so Next rejects with "Server Action … was not found" (Sentry
+  `JAVASCRIPT-NEXTJS-6`) and no retry can succeed. `onUpdated` is how a caller
+  keeps unsaved work across that reload. `follow-button.tsx`, `cover-picker.tsx`, `import-cards.tsx`,
+  `delete-draft.tsx` and `add-to-cube.tsx` predate it and keep their own catch.
 - **The two call shapes do not cost the same to guard.** A `startTransition`
   call site is free to wrap. Wrapping a `useActionState` action in a client
   closure is not: React's SSR only emits a form's no-JS submit fields when the
@@ -216,8 +225,9 @@ decides when work goes live. Asked, merge each branch `--no-ff`, add a separate
   boundary.** With no `loading.tsx`, clicking a cube left the previous page on
   screen, unchanged, for the whole server render — which reads as a hang, and
   was reported as one. Each navigable route now has one, built from
-  `src/components/skeleton.tsx`. **A new navigable route needs a `loading.tsx`
-  or it inherits that behaviour.**
+  `src/components/skeleton.tsx`; `/` is the deliberate exception, for the
+  reason in [docs/routes.md](docs/routes.md). **A new navigable route needs a
+  `loading.tsx` or it inherits that behaviour.**
 - **`loading.tsx` breaks `notFound()` in the page it wraps.** Next flushes the
   loading shell as soon as it can, and flushing commits **HTTP 200** — after
   that a `notFound()` swaps the body for the 404 UI but cannot change the
@@ -261,12 +271,12 @@ ones needing a database hit **dev**, never production — see above —
 which is why they can create and delete accounts freely.
 
 The table of scripts and what each guards is in [docs/checks.md](docs/checks.md);
-the runbook for the seventeen manual ones is in [docs/gate-runbook.md](docs/gate-runbook.md).
+the runbook for the manual ones is in [docs/gate-runbook.md](docs/gate-runbook.md).
 
 ## Delegating
 
 **The gate runs through the `gate` agent — always, and without judgement.** Not "prefer",
-not "when the output looks long". Seventeen scripts produce screens of output and one bit of
+not "when the output looks long". A gate run produces screens of output and one bit of
 signal, and absorbing that in the main thread is the precise cost the agent exists to
 avoid. The same holds for the other three: a usage question goes to `data`, a roadmap item
 goes to `planner` before any code is written, and a diff's documentation updates go to
@@ -289,7 +299,7 @@ job.
 | --- | --- |
 | A card query, a filter, sorting, `/cards` | [docs/card-browser.md](docs/card-browser.md) |
 | A card's own page, `/cards/{type}/{slug}`, `cardPagePath`, a percentage on screen | [docs/card-browser.md](docs/card-browser.md) |
-| `base_id`, `collapseKey`, the printing picker, `card-ids.ts`, `0003` | [docs/printings.md](docs/printings.md) |
+| `base_id`, `collapseKey`, the printing picker, retired promo sets, `card-ids.ts`, `0003` | [docs/printings.md](docs/printings.md) |
 | The sync, an adapter, `scripts/card-sources/` | [docs/card-data.md](docs/card-data.md) |
 | Card art, a thumbnail, an `<img>`, `card-art.tsx` | [docs/card-images.md](docs/card-images.md) |
 | A colour, a class string, a font, focus, cursor, the logo, the nav | [docs/chrome-and-theme.md](docs/chrome-and-theme.md) |
@@ -297,18 +307,18 @@ job.
 | The edit panel, `?mode=`, import, the primer, staged edits | [docs/cube-editor.md](docs/cube-editor.md) |
 | The text or visual view, columns, hover preview, density | [docs/cube-views.md](docs/cube-views.md) |
 | Visibility, ownership, Clone, Share, the owner redirect | [docs/cube-access.md](docs/cube-access.md) |
-| Explore, `/cubes`, a profile, following | [docs/discovery.md](docs/discovery.md) |
+| The home page, Explore, `/cubes`, a profile, following | [docs/discovery.md](docs/discovery.md) |
 | The Analytics tab, `charts.tsx` | [docs/analytics.md](docs/analytics.md) |
 | The draft engine, packs, bots, `/drafts` | [docs/draft.md](docs/draft.md) |
 | `draftmancer.txt`, `deck-export.ts` | [docs/exports.md](docs/exports.md) |
 | `pack.png`, `src/lib/pack-image/` | [docs/crack-a-pack.md](docs/crack-a-pack.md) |
 | `opengraph-image`, robots, sitemap, canonicals, titles, `/privacy` | [docs/share-previews-and-seo.md](docs/share-previews-and-seo.md) |
-| Sentry, Vercel Analytics, free-tier headroom | [docs/monitoring.md](docs/monitoring.md) |
+| Sentry, Vercel Analytics, quota headroom, Supabase egress | [docs/monitoring.md](docs/monitoring.md) |
 | Sign-in, OAuth, `/welcome`, sessions, `middleware.ts` | [docs/auth.md](docs/auth.md) |
 | Admin, hide, suspend, delete an account | [docs/moderation.md](docs/moderation.md) |
 | The schema, a migration, a raw `sql` fragment | [docs/database.md](docs/database.md) |
 | Adding or changing a route | [docs/routes.md](docs/routes.md) |
-| Anything slow, a new query, a new `Promise.all` | [docs/page-speed.md](docs/page-speed.md) |
+| Anything slow, a new query, a new `Promise.all`, `sharedCache` | [docs/page-speed.md](docs/page-speed.md) |
 | A check script, CI, `.github/workflows/` | [docs/checks.md](docs/checks.md) |
 | Running the manual gate | [docs/gate-runbook.md](docs/gate-runbook.md) |
 | Dev vs production, migrations, branches | [docs/environments.md](docs/environments.md) |

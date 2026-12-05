@@ -31,7 +31,7 @@ import { getDraftPools } from "@/db/queries/drafts";
 import { generatePacks } from "@/lib/draft/packs";
 import { renderPackImage, type PackImageCard } from "@/lib/pack-image/render";
 
-import { readExportRequest } from "../export-request";
+import { readExportRequest, recordExport } from "../export-request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -120,6 +120,9 @@ export async function GET(
       `in=${Math.round(rendered.fetchedBytes / 1024)}KB out=${Math.round(rendered.buffer.byteLength / 1024)}KB ` +
       `${Date.now() - startedAt}ms`,
   );
+  // Downloads only. A preview renders on every Shuffle and is already costed by
+  // the line above; counting it would bury the number that means something.
+  if (query.get("dl")) recordExport(request, resolved, "export_pack_image");
 
   return new Response(new Uint8Array(rendered.buffer), {
     headers: {

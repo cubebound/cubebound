@@ -12,6 +12,11 @@ pool-only result. C adds the deck builder.
   Every random decision goes through `createRng(seed, ...parts)`, whose streams
   are derived per seat and pick rather than drawn from one shared generator —
   replay then cannot drift if call order ever changes.
+  **Card data is not part of the log.** Packs hold card ids and replay reads
+  each card's live domains, so a domain changed by a sync can change a bot's
+  pick, and a later human pick that is then no longer in its pack makes replay
+  throw. That is why the sync's dry run flags domain changes on cards in active
+  drafts ([card-data.md](card-data.md)).
 - **Configuration is chosen per draft on the start screen** and snapshotted
   into `drafts.config`, so a cube edited mid-draft — or different settings next
   time — cannot change what was already dealt. Seats, packs, cards per pack, and
@@ -191,12 +196,32 @@ pool-only result. C adds the deck builder.
   name along the top edge, whereas Riftbound puts it around 60% down, so a
   sliver shows cost and art but not the name. That is what makes the hover
   necessary rather than a nicety. Raising is React state, not a `hover:z-…`
-  class, because the stacking order is an inline style and inline styles win. One click is the whole
+  class, because the stacking order is an inline style and inline styles win.
+  **On touch, the first tap on a buried card only raises it**, and a second
+  moves it: a tap fires the emulated hover and the click together, so one tap
+  used to move a card before its name could be read. `pointerdown` records
+  whether the card was raised before the tap; mouse and keyboard are unchanged.
+  One click is the whole
   interaction — a card in the pack goes to the mainboard, a mainboard card goes
   to the sideboard, a sideboard card comes back. The board is stored per pick
   (`draft_picks.board`) and keyed by `(round, pickNumber)` rather than card id,
   so two copies of one card move independently. Saving as a cube keeps the
   split: sidelined cards land in the new cube's sideboard section.
+- **A pick and a board move show on the click.** `draft-client.tsx` keeps the
+  pool in `useOptimistic` (`applyPoolEdit`): a picked card joins the mainboard
+  pile at once, and a pool card changes board at once, rolling back if the
+  action is refused or dropped. **The next pack cannot be shown early**: it
+  depends on what the bots took from packs the client never sees, so the pack
+  stays dimmed under "Bots picking…" until the server answers. The piles no
+  longer lock while a move is in flight, since there is nothing to wait for. An
+  optimistic legend shows its title alone for that moment, because a pack tile
+  carries no `champion`.
+- **What a pick costs on the server is one replay.** `restoreDraftState` reads
+  the dealt cards and the picks in parallel and hands the human picks back, so
+  the page builds the pool from them rather than reading them again, and the
+  draft switcher's list is read alongside the draft, scoped to this cube, with
+  pick counts done by the database (`listDraftsForUser`) rather than by
+  fetching every bot's pick row too.
 - **Card art degrades to the card name.** Images come straight from the source
   CDN and one occasionally fails; a blank tile in a pack you are choosing from
   is the worst place for that, so both the pack tiles and the pool piles fall
@@ -207,19 +232,27 @@ pool-only result. C adds the deck builder.
   exports and what the others parse. The binary deck code
   (`Piltover-Archive/RiftboundDeckCodes`) is deliberately not used: it is a
   dependency and an encoding to get wrong, where a text list is a paste a human
-  can read and fix.
+  can read and fix. The single Ko-fi line beneath the export is the only tip
+  prompt in the draft flow; why it sits there and nowhere earlier is in
+  [chrome-and-theme.md](chrome-and-theme.md).
   **The names have to be rebuilt, and that is the whole feature.** `cards.name`
   is normalised per type by the sync: champion units are stored `Darius,
   Trifarian`, which is already right, but **a legend stores only its title**
   (`Daughter of the Void`, champion `Kai'Sa`) — exported raw, every legend fails
-  to match. And 35 cards carry a promo suffix (`(Metal)` on 24, plus
-  `(Starter)`, `(Launch Exclusive)`, `(Ultimate)`, `(GG EZ)`), each of which has
-  a same-named plain card in the pool, so the suffix is stripped. `deckListName`
+  to match. And promo printings carry a suffix (`(Metal)` on most, plus
+  `(Launch Exclusive)`, `(GG EZ)`), each of which has a same-named plain card in
+  the pool, so the suffix is stripped. Promos are retired and no longer reach
+  a cube ([printings.md](printings.md)), so this now matters for drafts that
+  dealt one before that, which still export. `deckListName`
   does both, in that order, so a variant legend still gets its champion.
   Mainboard and sideboard are separate lists, never concatenated: the flat
   format has no notion of a sideboard, so appending one would present cards the
   drafter cut as part of the deck. Runes are absent because they are not
   drafted, and the panel says so.
+  **A successful clipboard write records `export_deck_list`** with the board
+  ([monitoring.md](monitoring.md)). It is client-side because the copy never
+  reaches the server, so it undercounts: an ad blocker drops it, and so does a
+  copy made by hand from the textarea fallback.
 - **Drafts are kept as drafts.** `/drafts` lists every draft the user has sat
   in, and `?draft={id}` on the draft route reopens one — a draft holds the
   packs it was dealt, every pick in order and the main/side split, none of
@@ -245,7 +278,7 @@ pool-only result. C adds the deck builder.
   is the one that opens.** Drafting against bots, exporting to Draftmancer and
   drawing a pack as an image all start from the same question — what goes in a
   pack — so `DraftSettings` renders once above all three and only the action
-  differs. See "Exports" and "Crack-A-Pack". `mode` changes what the fields
+  differs. See [exports.md](exports.md) and [crack-a-pack.md](crack-a-pack.md). `mode` changes what the fields
   *say*, except on the pack tab, where Players and Packs each are hidden
   outright: a single pack has no seats and no rounds, so they are not merely
   worded differently there, they are meaningless.

@@ -77,11 +77,14 @@ export default function PairingTable({
   rows,
   subjectName,
   popularity,
+  signedIn,
 }: {
   rows: PairingRow[];
   subjectName: string;
   /** For the detail box's own popularity line; keyed by printing id. */
   popularity: Record<string, CardPopularityView>;
+  /** Whether the detail box offers Add, decided on the server. */
+  signedIn: boolean;
 }) {
   const [selected, setSelected] = useState<BrowseCard | null>(null);
   const close = useCallback(() => setSelected(null), []);
@@ -181,7 +184,7 @@ export default function PairingTable({
           card={selected}
           onClose={close}
           popularity={popularity[selected.id]}
-          footer={<AddToCube key={selected.id} cardId={selected.id} />}
+          footer={<AddToCube key={selected.id} cardId={selected.id} signedIn={signedIn} />}
         />
       )}
     </>

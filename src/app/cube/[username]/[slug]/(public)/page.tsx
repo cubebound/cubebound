@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import CubeAnalyticsView from "@/components/cube-analytics-view";
 import CubeSections from "@/components/cube-sections";
 import CubeViewToggle from "@/components/cube-view-toggle";
+import { CubeViewProvider, VisualOnly } from "@/components/cube-view-context";
 import { CardsPerRowProvider, CardsPerRowSelect } from "@/components/cards-per-row";
 import ChangeLog from "@/components/change-log";
 import FollowButton from "@/components/follow-button";
@@ -20,13 +21,8 @@ import { canViewCube } from "@/lib/cube-access";
 import { CUBE_VIEW_COOKIE, resolveCubeView } from "@/lib/cube-view";
 import { metaDescription } from "@/lib/meta";
 import { CARDS_PER_ROW_COOKIE, resolveCardsPerRow } from "@/lib/cards-per-row";
-import {
-  CUBE_TAB_LABELS,
-  CUBE_TABS,
-  DEFAULT_CUBE_TAB,
-  resolveCubeTab,
-  tabShowsCards,
-} from "@/lib/cube-tabs";
+import { CubeTabPanel, CubeTabProvider, CubeTabRow } from "@/components/cube-tab-switch";
+import { CARD_TABS } from "@/lib/cube-tabs";
 import { countCopies } from "@/lib/cube-cards";
 import {
   CUBE_LIST_SECTIONS,
@@ -34,7 +30,7 @@ import {
   type CubeSection,
 } from "@/lib/riftbound";
 import { resolveSiteUrl } from "@/lib/site-url";
-import { btn, panelEmpty, tab as tabStyle } from "@/lib/ui";
+import { btn, panelEmpty } from "@/lib/ui";
 
 import CloneButton from "@/components/clone-cube";
 import ShareButton from "../share-button";
@@ -126,8 +122,6 @@ export default async function CubePage({
   ]);
   if (!canViewCube(cube, current?.profile?.id, current?.profile?.isAdmin)) notFound();
 
-  const tab = resolveCubeTab(query.tab);
-
   // Everything below is the visitor's view: the owner is redirected to the
   // editor by the layout in this route group, above the loading boundary.
   const isAdmin = Boolean(current?.profile?.isAdmin);
@@ -146,12 +140,13 @@ export default async function CubePage({
   const [allCards, follows, changes, snapshot] = await Promise.all([
     getCubeCards(cubeId),
     getFollowState(cubeId, viewerId),
-    // Only the Change log tab reads this, so it is not paid for on the others.
-    tab === "log" ? listCubeChanges(cubeId) : [],
-    // Likewise: only the tabs that can open a card modal have anywhere to put
-    // a popularity line. Within the request this is a `cache()` hit anyway if
-    // something above already asked.
-    tabShowsCards(tab) ? loadCardPopularityIfAvailable() : null,
+    // Every tab is rendered at once and switched on the client (see
+    // cube-tab-switch.tsx), so the log is read whichever tab the URL names.
+    // It is one indexed, capped read in the same round as the cards, so it
+    // costs no extra trip.
+    listCubeChanges(cubeId),
+    // Within the request this is a `cache()` hit if something above asked.
+    loadCardPopularityIfAvailable(),
   ]);
 
   // The maybeboard is a shortlist, not part of the cube: counting it would make
@@ -166,12 +161,10 @@ export default async function CubePage({
   }
   const sectionCounts = CUBE_LIST_SECTIONS.filter((section) => bySection.has(section));
 
-  // For the rows this tab will actually render, and nothing wider. The
+  // For the rows this page renders (both boards), and nothing wider. The
   // snapshot itself carries the card lists of private cubes and stays on the
   // server; only the label and the link cross over.
-  const popularity = snapshot
-    ? popularityForCards(snapshot, tab === "maybeboard" ? maybeboard : cards)
-    : {};
+  const popularity = snapshot ? popularityForCards(snapshot, allCards) : {};
 
   // Only a visitor reaches this page, so Follow is unconditional here; the
   // owner's own follower count is in the editor's byline instead.
@@ -182,22 +175,10 @@ export default async function CubePage({
   // use), so the copied link is absolute and stable rather than depending on
   // where the client happens to be.
   const shareUrl = `${resolveSiteUrl(await headers())}${basePath}`;
-  // `key` lives here rather than at the call site because these are rendered
-  // from CUBE_TABS.map, and the returned element *is* the array item.
-  const tabLink = (label: string, href: string, active: boolean) => (
-    <Link
-      key={href}
-      href={href}
-      scroll={false}
-      aria-current={active ? "page" : undefined}
-      className={active ? tabStyle.active : tabStyle.inactive}
-    >
-      {label}
-    </Link>
-  );
-
   return (
     <CardsPerRowProvider initial={perRow}>
+      <CubeViewProvider initial={view}>
+      <CubeTabProvider param="tab" prerendered>
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
       {/* Above the header, not beside the owner's buttons: acting on someone
           else's cube by mistake is the failure to design against. */}
@@ -286,42 +267,34 @@ export default async function CubePage({
           </ul>
         )}
 
-        <nav className="mt-4 flex flex-wrap items-center gap-2">
-          {CUBE_TABS.map((name) =>
-            tabLink(
-              CUBE_TAB_LABELS[name],
-              name === DEFAULT_CUBE_TAB ? basePath : `${basePath}?tab=${name}`,
-              name === tab,
-            ),
-          )}
-        </nav>
+        <CubeTabRow basePath={basePath} />
 
         {/* View controls belong to the card lists, so they sit with the list
             rather than with the tabs. Density folds into a menu: four visible
             chips plus a two-way toggle is most of a phone's width. */}
-        {tabShowsCards(tab) && cards.length > 0 && (
+        {cards.length > 0 && (
+          <CubeTabPanel tabs={CARD_TABS}>
           <div className="mt-3 flex items-center gap-2">
             <span className="ml-auto flex items-center gap-2">
-              {view === "visual" && <CardsPerRowSelect />}
+              <VisualOnly>
+                <CardsPerRowSelect />
+              </VisualOnly>
               <CubeViewToggle active={view} />
             </span>
           </div>
+          </CubeTabPanel>
         )}
       </header>
 
-      {tab === "primer" ? (
-        hasPrimer ? (
-          <Primer markdown={cube.primer!} />
-        ) : (
-          <p className={panelEmpty}>
-            This cube&rsquo;s owner hasn&rsquo;t written a primer yet.
-          </p>
-        )
-      ) : tab === "analytics" ? (
-        <CubeAnalyticsView cards={cards} />
-      ) : tab === "log" ? (
-        <ChangeLog changes={changes} />
-      ) : tab === "maybeboard" ? (
+      <CubeTabPanel tabs={["cube"]}>
+        <CubeSections
+          cards={cards}
+          view={view}
+          emptyMessage="This cube doesn't have any cards yet."
+          popularity={popularity}
+        />
+      </CubeTabPanel>
+      <CubeTabPanel tabs={["maybeboard"]}>
         <CubeSections
           cards={maybeboard}
           view={view}
@@ -329,15 +302,25 @@ export default async function CubePage({
           emptyMessage="Nothing on the maybeboard."
           popularity={popularity}
         />
-      ) : (
-        <CubeSections
-          cards={cards}
-          view={view}
-          emptyMessage="This cube doesn't have any cards yet."
-          popularity={popularity}
-        />
-      )}
+      </CubeTabPanel>
+      <CubeTabPanel tabs={["primer"]}>
+        {hasPrimer ? (
+          <Primer markdown={cube.primer!} />
+        ) : (
+          <p className={panelEmpty}>
+            This cube&rsquo;s owner hasn&rsquo;t written a primer yet.
+          </p>
+        )}
+      </CubeTabPanel>
+      <CubeTabPanel tabs={["analytics"]}>
+        <CubeAnalyticsView cards={cards} />
+      </CubeTabPanel>
+      <CubeTabPanel tabs={["log"]}>
+        <ChangeLog changes={changes} />
+      </CubeTabPanel>
       </div>
+      </CubeTabProvider>
+    </CubeViewProvider>
     </CardsPerRowProvider>
   );
 }

@@ -46,9 +46,18 @@ import {
   parseImportList,
   previewImport,
   resolveLine,
+  sectionForPick,
   type CatalogCard,
 } from "../src/lib/import-list";
-import { collapseIdentityKey, isTokenCard, TOKEN_ID_PATTERN } from "../src/lib/card-ids";
+import {
+  collapseIdentityKey,
+  isRetiredPrinting,
+  isTokenCard,
+  nameWithoutTreatment,
+  RETIRED_SETS,
+  TOKEN_ID_PATTERN,
+} from "../src/lib/card-ids";
+import { sectionAllowsType } from "../src/lib/riftbound";
 
 const sql = postgres(fromEnvFile("DATABASE_URL"), { prepare: false });
 
@@ -292,6 +301,31 @@ try {
     );
   }
 
+  // --- 2d. Retired promo printings are not offered -------------------------
+  // OPP, PR and JDG stay in the table for old drafts, but the catalog must not
+  // offer one: a promo as a card's canonical printing is how 887 production
+  // cube copies ended up on them. Pasting a promo's name still matches, and
+  // lands on the card's offered printing. Independent SQL, not the catalog.
+  const retired = await sql<{ id: string; name: string }[]>`
+    select id, name from cards
+     where set_code in ${sql([...RETIRED_SETS])}
+       and not (supertype is not distinct from 'Token' or id ~ ${TOKEN_ID_PATTERN})`;
+  const retiredIds = new Set(retired.map((r) => r.id));
+  const retiredInCatalog = catalog.filter((c) => retiredIds.has(c.id));
+  expect(
+    retiredInCatalog.length === 0,
+    `the import catalog holds ${retiredInCatalog.length} retired promo printing(s): ` +
+      retiredInCatalog.slice(0, 5).map((c) => c.id).join(", "),
+  );
+  for (const promo of retired.slice(0, 40)) {
+    const plain = nameWithoutTreatment(promo.name);
+    const row = previewImport(plain, catalog).rows[0];
+    expect(
+      row?.resolution.status === "matched" && !retiredIds.has(row.resolution.card.id),
+      `pasting "${plain}" (a retired ${promo.id}) should match the card's offered printing`,
+    );
+  }
+
   // --- 3. Ambiguity, on a synthetic catalog ---------------------------------
   const twins: CatalogCard[] = [
     { id: "AAA-001", name: "Twinned Name", type: "Unit" },
@@ -304,6 +338,54 @@ try {
   expect(
     twinRow.resolution.status === "ambiguous" && twinRow.resolution.candidates.length === 2,
     "an ambiguity should carry both candidates for the user to pick from",
+  );
+
+  // A line resolved by hand files by the picked card's type, the way an exact
+  // match does. It used to default to Main, which is how six battlefields
+  // picked from a dropdown ended up in a cube's main deck.
+  const field: CatalogCard = { id: "CCC-003", name: "Some Field", type: "Battlefield" };
+  const bare = previewImport("Some Feild", [field]).rows[0];
+  expect(bare.section === null, "an unmatched line without a header should carry no section");
+  expect(
+    sectionForPick(bare, field, undefined) === "battlefields",
+    "a battlefield picked for an unmatched line should land in Battlefields, not Main",
+  );
+  const headed = previewImport("Sideboard:\nSome Feild", [field]).rows[0];
+  expect(
+    sectionForPick(headed, field, undefined) === "sideboard",
+    "a header above a hand-resolved line should still win over the card's type",
+  );
+  expect(
+    sectionForPick(headed, field, "maybeboard") === "maybeboard",
+    "a section the user picked in the preview should win over both",
+  );
+
+  // Legends, runes and battlefields never sit in Main, whoever asked for it: not a
+  // `Main:` header, not a pick in the preview.
+  expect(
+    sectionForPick(bare, field, "main") === "battlefields",
+    "a battlefield the user put in Main should still be filed in Battlefields",
+  );
+  const someLegend: CatalogCard = { id: "DDD-004", name: "Some Legend", type: "Legend" };
+  const underMain = previewImport("Main:\nSome Legend", [someLegend]).rows[0];
+  expect(
+    underMain.section === "legends",
+    `a legend under a Main: header should be filed in Legends, got ${underMain.section}`,
+  );
+  const unit: CatalogCard = { id: "EEE-005", name: "Some Unit", type: "Unit" };
+  expect(
+    previewImport("Sideboard:\nSome Unit", [unit]).rows[0].section === "sideboard",
+    "a header should still place any other card where it says",
+  );
+  expect(
+    !sectionAllowsType("main", "Legend") &&
+      !sectionAllowsType("main", "Rune") &&
+      !sectionAllowsType("main", "Battlefield") &&
+      sectionAllowsType("sideboard", "Rune") &&
+      sectionAllowsType("sideboard", "Legend") &&
+      sectionAllowsType("maybeboard", "Battlefield") &&
+      sectionAllowsType("main", "Unit"),
+    "only Main refuses a type, and only legends, runes and battlefields",
   );
 
   // A name that begins with digits must beat the quantity reading.
@@ -473,6 +555,7 @@ try {
       (c) =>
         c.set_code !== set.code ||
         isTokenCard(c) ||
+        isRetiredPrinting({ setCode: c.set_code }) ||
         c.supertype === "Basic" ||
         !/^[A-Z]+-[0-9]+[a-z]?(-[a-z]+)?$/.test(c.id) ||
         (c.rarity === "Showcase" && c.base_set !== c.set_code),

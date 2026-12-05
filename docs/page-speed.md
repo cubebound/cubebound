@@ -24,6 +24,16 @@ Two things dominate, and neither is the amount of data.
     the same scrutiny**: the number that matters is queries × concurrent
     requests, not the cost of one query, and sizing the pool to the fan-out
     means the next `Promise.all` someone adds silently reintroduces this.
+  - **A TTL memo alone does not make a burst read once.** It only deduplicates
+    calls that arrive after the first read has *finished*; calls that arrive
+    while it is in flight each miss and each fire their own, which on a cold
+    instance is the burst above. Only the popularity snapshot used to share its
+    in-flight read; the filter options, the default card pages, the card
+    identities and the starter sets each hand-rolled an `{ at, value }` memo
+    without it. **Every in-process memo goes through `memoize` in
+    `src/lib/memo.ts`**, which gives callers arriving mid-read the same
+    promise, and `check:pool` refuses a hand-rolled one in `cards.ts` or
+    `discovery.ts`.
   - The pool was unbounded and never released. postgres-js defaults to `max`
     10 with no idle timeout, and **every Vercel instance builds its own pool**,
     so a burst spun up instances that each took ten connections and were then
@@ -32,6 +42,11 @@ Two things dominate, and neither is the amount of data.
     `idle_timeout: 20` so a frozen instance hands its connections back, and
     `connect_timeout: 10` so exhaustion fails fast with a digest instead of
     hanging — a page that errors is far easier to diagnose than one that stalls.
+    It also sets `fetch_types: false`: by default postgres-js reads the whole
+    `pg_type` catalog on **every new connection** to learn the array types, and
+    with `idle_timeout` churning connections on purpose that was 129k catalog
+    reads and about a tenth of the project's Supabase egress. What that costs a
+    raw `sql` fragment returning an array is in [database.md](database.md).
   - Reproduced at the time with a throwaway load script — 40 concurrent
     requests to `/cards` plus a probe at `/explore`. Before: the slowest took
     45s. After: 5s. **That script is deliberately not in the repo**: see the
@@ -48,7 +63,7 @@ Two things dominate, and neither is the amount of data.
     failed immediately afterwards. A gate step that breaks the next gate step is
     worse than none, and it was measuring the free tier's capacity as much as
     the code. What actually needs guarding is that nobody removes the pool
-    bounds or the memos, and both are checkable in six reads. **If you do
+    bounds or the memos, and both are checkable in a few reads. **If you do
     want to load-test by hand, check `select 1` before believing a failure**:
     slow means the environment, fast means the code.
 
@@ -57,10 +72,67 @@ Two things dominate, and neither is the amount of data.
   page's cost is *how many round trips it makes in a row*, not how much any of
   them returns. Anything independent goes in a `Promise.all` — including
   `params`, `searchParams`, `cookies()` and `headers()`, which are all
-  awaitable in Next 16 and were each adding a hop. `getCurrentUser()` is
+  awaitable in Next 16 and were each adding a hop. Asking who is signed in is
   another network call (GoTrue), and it does not depend on looking up the cube.
   `searchCubesPage` and `getFollowState` exist to collapse pairs of queries
-  that always travel together.
+  that always travel together. **That is latency only: egress is metered by
+  the byte.** Supabase's quota counts what every query returns, so a read that
+  is cheap in milliseconds can still be the expensive one; row count times row
+  width is the measure there, not time (how to find it is in
+  [monitoring.md](monitoring.md)).
+- **A large read that is identical for every visitor is cached in two layers:
+  `memoize` in-process, then `sharedCache` (`src/db/cache.ts`), then the
+  database.** An in-process memo pays its read once per *instance*, and Vercel
+  instances come and go all day, so whole-table reads memoised in-process were
+  paid thousands of times a month. They were most of what took the project over
+  its Supabase egress quota ([monitoring.md](monitoring.md)): `getCubeCards`
+  joining full card rows was about 45%, the popularity read about 20%, the
+  driver's `pg_type` lookup (above) about 10%, and the per-instance card-pool
+  memos about 10%. `sharedCache` wraps Next's `unstable_cache`, shared across
+  instances, so the read is paid about once per `revalidate` for the whole
+  site. The memo stays in front because the shared cache does not share an
+  in-flight read (the burst above). What it constrains:
+  - **Values are stored as JSON**, so Maps, Sets and Dates do not survive:
+    cache the raw rows and build any index in-process afterwards. That is why
+    the popularity layer stores the raw cube sets, not the summary.
+  - **An entry over 2 MB is silently not stored in production** and the
+    egress comes back with no error; `warnAboveBytes` sends a Sentry message
+    at 1.5 MB. The card pool is the one near it.
+  - **A stale entry is served while it refreshes in the background, and Next
+    swallows a failed refresh**, so a shared reader reports its own failures.
+    **That refresh is deduped per request, not per instance**
+    (`workStore.pendingRevalidates`), so until it lands every request that
+    reaches the shared layer starts its own database read. A memo in front
+    that is handed a value older than its window should keep it briefly
+    (`ttlFor`), not refuse it with `cacheIf`: refusing it is what multiplied
+    the popularity read, and keeping it the full window stacks the two
+    staleness windows.
+  - **`revalidatePath` expires shared entries too.** `unstable_cache` passes
+    the request's implicit path tags as soft tags, so `revalidatePath(p)`
+    expires entries read under `p`, and `revalidatePath('/', 'layout')`
+    (sign-out, username claim, account deletion, the moderation actions)
+    expires every one, the card pool and popularity included. Whether that
+    reaches other instances depends on Vercel's cache handler, so nothing
+    relies on it.
+  - **The key must change when the value's shape does.** The cache outlives a
+    deploy, and Next keys on the callback's source text, which does not change
+    when a column list it spreads changes elsewhere.
+  - **Outside a Next server it reads directly** (`NEXT_RUNTIME` unset), so the
+    check scripts under tsx hit the database and a memo reset still means a
+    fresh read.
+  - It lives in `src/db/`, not beside `memoize` in `src/lib/memo.ts`, because
+    `src/lib/` holds modules the client imports.
+  **`getCubeCards` now queries `cube_cards` alone and hydrates from
+  `getCardPool()`**, every card row shared for six hours; a card id the cached
+  pool lacks was synced in after it filled, and is read directly and placed
+  last. **A card page's pairing rows come from the pool too**, through
+  `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
+  times a day, they were the largest egress line left once cube pages moved.
+  The popularity snapshot ([discovery.md](discovery.md)) and
+  `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
+  **Not every memo should be**: what stays in-process only, and why, is in
+  card-browser.md. A new candidate is a read that is large, the same for
+  everyone, and tolerant of being hours old.
 - **The same rule applies to writes, and a loop of them is the easy way to
   forget it.** `commitImportAction` called `addCubeCard` once per line, and each
   call was an insert *plus* a `touchCube` — so a 426-line buylist paid 852
@@ -74,6 +146,19 @@ Two things dominate, and neither is the amount of data.
   Callers must pass rows already collapsed to one per (card, section) —
   `mergeImportRows` does that — because Postgres refuses to let a single
   `ON CONFLICT DO UPDATE` touch one row twice.
+- **A render asks who is signed in through `loadViewer()`, never
+  `getCurrentUser()`, and lint enforces it.** The root layout's nav asks on
+  every page, and it called `getCurrentUser()` uncached, so a signed-in page
+  that asked again in its own page or layout paid two GoTrue `getUser()` calls
+  and two profile queries for one answer; with middleware's refresh, three auth
+  round trips per load. Through the request-`cache()`d `loadViewer()` it is two
+  auth calls and one profile query. A `no-restricted-imports` rule in
+  `eslint.config.mjs` refuses `getCurrentUser` and `getAuthUser` from
+  `@/lib/auth` across `src/`, except in `actions.ts` files (an action is not a
+  render and has nothing to share), `src/lib/auth.ts` itself and
+  `src/lib/cube-request.ts`, where `loadViewer` wraps `getCurrentUser`. Signed
+  out was never the cost: `getUser()` with no session cookie makes no network
+  call.
 - **A page must not fetch what its current mode does not render.** The editor
   reads six different modes off `?mode=`, and it used to load the whole cube's
   card quantities *and* every printing of every card in it on all six — a
@@ -102,9 +187,9 @@ Two things dominate, and neither is the amount of data.
   `CardPrinting` is its own interface rather than `Pick<BrowseCard, …>` so that
   spreading the wide list back in has to be a decision rather than an autocomplete.
   A card page's pairing table is the deliberate exception:
-  `getRepresentativeCardsByKeys` spreads `browseColumns` for its
-  at-most-twenty-five rows, because each row opens the detail box and a card
-  there *is* being shown.
+  its at-most-twenty-five rows are full `browseColumns` rows from the card
+  pool, because each row opens the detail box and a card there *is* being
+  shown.
 - **None of that data is ever server-rendered.** The detail modal lives behind
   `useState(null)` in `cube-sections.tsx`, so `detailFooter` — the only consumer
   of `printingsByBase` — never runs during SSR. Verified with 40 cards that all
@@ -132,5 +217,8 @@ Two things dominate, and neither is the amount of data.
 
 Measured on the 206-card cube, warm, after both changes: cube page 297ms in
 production (486ms under `npm run dev`), editor 351ms (589ms), `/cubes` 299ms.
+The home page, measured 11 November 2026 on a production build against dev
+Supabase, signed out and warm: 9ms with zero queries before the redesign; after
+it, first byte in 11ms (the hero) and 70ms in total with the sections streamed.
 **Roughly half of what you feel locally is Turbopack**, so measure against
 `npm run build && npx next start` before concluding something is slow.

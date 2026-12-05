@@ -42,7 +42,7 @@ import {
 } from "@/db/queries/cubes";
 import type { Cube, NewCubeChange, User } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
-import { isTokenCard } from "@/lib/card-ids";
+import { isRetiredPrinting, isTokenCard } from "@/lib/card-ids";
 import { canEditCube, canUseCube, suspensionError } from "@/lib/cube-access";
 import {
   mergeImportRows,
@@ -54,7 +54,13 @@ import {
   planStagedEdits,
   type StagedEditRow,
 } from "@/lib/staged-edit";
-import { defaultSectionForType, isCubeSection, type CubeSection } from "@/lib/riftbound";
+import {
+  defaultSectionForType,
+  isCubeSection,
+  MAIN_SECTION_REFUSAL,
+  sectionAllowsType,
+  type CubeSection,
+} from "@/lib/riftbound";
 
 export interface ActionState {
   error?: string;
@@ -93,29 +99,56 @@ async function underCubeLimit(ownerId: string): Promise<ActionState | null> {
 async function requireOwnedCube(
   cubeId: string,
 ): Promise<{ cube: Cube; profile: User } | { error: string }> {
-  const current = await getCurrentUser();
+  const validId = typeof cubeId === "string" && cubeId.length > 0;
+  // Who is asking and which cube they named are independent reads, and every
+  // write in the editor waits on both, so they travel together: one round trip
+  // in sequence instead of two. Nothing about the cube is returned until both
+  // checks below have passed.
+  const [current, cube] = await Promise.all([
+    getCurrentUser(),
+    validId ? getCubeById(cubeId) : Promise.resolve(null),
+  ]);
   if (!current?.profile) return { error: "You need to be signed in." };
   // Every cube mutation funnels through here, so the account-level stop goes
   // here too rather than being repeated per action.
   const suspended = suspensionError(current.profile);
   if (suspended) return suspended;
-  if (typeof cubeId !== "string" || cubeId.length === 0) return { error: "Cube not found." };
-
-  const cube = await getCubeById(cubeId);
+  if (!validId) return { error: "Cube not found." };
   if (!canEditCube(cube, current.profile.id)) return { error: "Cube not found." };
   return { cube, profile: current.profile };
 }
 
+type RefusableCard = { id: string; name: string; supertype: string | null; setCode: string };
+
 /**
- * The refusal for any write that would put a token into a cube.
+ * The refusal for any write that would put into a cube something the site does
+ * not offer: a token (not a card, see `isTokenCard`) or a retired promo
+ * printing (a card we no longer hand out, see `isRetiredPrinting`). Null when
+ * the card may go in.
  *
- * Tokens are not cards (see `isTokenCard`), and the searches and the import
- * catalog already leave them out, so a person never reaches this. It exists for
- * a forged request, checked against rows each action has already read. Taking
- * one *out* is never refused: a cube may hold one from before this rule.
+ * The searches, the import catalog and the picker already leave both out, so a
+ * person never reaches this. It exists for a forged request, checked against
+ * rows each action has already read. Taking one *out* is never refused: a cube
+ * may hold one from before the rule and has to be able to shed it.
  */
-function tokenError(card: { name: string }): ActionState {
-  return { error: `${card.name} is a token, and tokens can't go in a cube.` };
+function notOfferedError(card: RefusableCard): ActionState | null {
+  if (isTokenCard(card)) return { error: `${card.name} is a token, and tokens can't go in a cube.` };
+  if (isRetiredPrinting(card)) {
+    return {
+      error: `${card.name} (${card.id}) is a promo printing we no longer offer. Add its normal printing instead.`,
+    };
+  }
+  return null;
+}
+
+/**
+ * Whether switching one printing for another puts something not offered in.
+ * Only the "to" side matters, except that moving between two printings of one
+ * token is not adding a token.
+ */
+function swapRefusal(from: RefusableCard, to: RefusableCard): ActionState | null {
+  if (isTokenCard(to) && isTokenCard(from) && !isRetiredPrinting(to)) return null;
+  return notOfferedError(to);
 }
 
 function editorPath(username: string, slug: string): string {
@@ -370,12 +403,14 @@ export async function addCardAction(
 
   const card = await getCardById(cardId);
   if (!card) return { error: "Card not found." };
-  if (isTokenCard(card)) return tokenError(card);
+  const refused = notOfferedError(card);
+  if (refused) return refused;
 
   const target =
     section && isCubeSection(section)
       ? (section as CubeSection)
       : defaultSectionForType(card.type);
+  if (!sectionAllowsType(target, card.type)) return { error: MAIN_SECTION_REFUSAL };
 
   await addCubeCard(owned.cube.id, card.id, target);
   await logChange(owned, {
@@ -421,17 +456,22 @@ export async function addTargetAction(
   cardId: string,
   preferredCubeId: string | null,
 ): Promise<AddTargetState> {
-  const current = await getCurrentUser();
+  // The card and the remembered cube do not depend on who is asking, so all
+  // three reads share one round trip. The page only renders this control for a
+  // signed-in reader, so the reads are rarely wasted.
+  const [current, card, preferred] = await Promise.all([
+    getCurrentUser(),
+    getCardById(cardId),
+    preferredCubeId ? getCubeById(preferredCubeId) : Promise.resolve(null),
+  ]);
   if (!current?.profile) return { signedOut: true };
   const username = current.profile.username;
-
-  const card = await getCardById(cardId);
   if (!card) return { error: "Card not found." };
 
   let choice: CubeChoice | null = null;
-  if (preferredCubeId) {
-    const cube = await getCubeById(preferredCubeId);
-    if (cube && canEditCube(cube, current.profile.id)) {
+  if (preferred) {
+    const cube = preferred;
+    if (canEditCube(cube, current.profile.id)) {
       choice = { id: cube.id, name: cube.name, slug: cube.slug };
     }
   }
@@ -518,8 +558,13 @@ export async function adjustQuantityAction(
   }
 
   const card = await getCardById(cardId);
-  // One fewer is always allowed; one more of a token is adding one.
-  if (delta > 0 && card && isTokenCard(card)) return tokenError(card);
+  // One fewer is always allowed; one more of a token or a retired printing is
+  // adding one.
+  const refused = delta > 0 && card ? notOfferedError(card) : null;
+  if (refused) return refused;
+  if (delta > 0 && card && !sectionAllowsType(section, card.type)) {
+    return { error: MAIN_SECTION_REFUSAL };
+  }
   const quantity = await adjustCubeCardQuantity(owned.cube.id, cardId, section, delta);
   await logChange(owned, {
     kind: delta > 0 ? "cards_added" : "cards_removed",
@@ -543,6 +588,7 @@ export async function moveCardAction(
   if (!isCubeSection(from) || !isCubeSection(to)) return { error: "Unknown section." };
 
   const card = await getCardById(cardId);
+  if (card && !sectionAllowsType(to, card.type)) return { error: MAIN_SECTION_REFUSAL };
   const moved = await moveCopyToSection(owned.cube.id, cardId, from, to);
   if (moved) {
     await logChange(owned, {
@@ -571,9 +617,12 @@ export async function swapPrintingAction(
   const [from, to] = await Promise.all([getCardById(fromCardId), getCardById(toCardId)]);
   if (!from || !to) return { error: "Card not found." };
   if (from.baseId !== to.baseId) return { error: "That is not a printing of the same card." };
-  // Unreachable while a token only groups with tokens, which `check:printings`
-  // asserts; kept so that invariant is not the only thing standing here.
-  if (isTokenCard(to) && !isTokenCard(from)) return tokenError(to);
+  // The picker lists neither a token beside a card (a token only groups with
+  // tokens, which `check:printings` asserts) nor a retired printing; kept so
+  // those are not the only things standing here.
+  const refused = swapRefusal(from, to);
+  if (refused) return refused;
+  if (!sectionAllowsType(section, to.type)) return { error: MAIN_SECTION_REFUSAL };
 
   const switched = await switchCopyPrinting(owned.cube.id, fromCardId, toCardId, section);
   if (switched) {
@@ -707,10 +756,13 @@ export async function quickSearchAction(
   query: string,
   allPrintings = false,
 ): Promise<{ error?: string; results: CardSuggestion[] }> {
-  const owned = await requireOwnedCube(cubeId);
+  // The search reads only the public card pool, so it runs alongside the gate
+  // rather than after it, and its rows are thrown away if the gate refuses.
+  const [owned, matches] = await Promise.all([
+    requireOwnedCube(cubeId),
+    quickSearchCards(query, { allPrintings: Boolean(allPrintings) }),
+  ]);
   if ("error" in owned) return { error: owned.error, results: [] };
-
-  const matches = await quickSearchCards(query, { allPrintings: Boolean(allPrintings) });
   return {
     results: matches.map((card) => ({
       card,
@@ -813,8 +865,9 @@ export async function createCubeFromListAction(
   const knownIds = new Set(known.map((card) => card.id));
   const unknown = merge.rows.find((entry) => !knownIds.has(entry.cardId));
   if (unknown) return { error: `That card no longer exists: ${unknown.cardId}` };
-  const token = known.find(isTokenCard);
-  if (token) return tokenError(token);
+  const refused = known.map(notOfferedError).find(Boolean);
+  if (refused) return refused;
+  if (misplacedRow(merge.rows, known)) return { error: MAIN_SECTION_REFUSAL };
 
   const cube = await createCubeWithLog(
     { id: creator.profile.id, username: creator.profile.username },
@@ -827,6 +880,19 @@ export async function createCubeFromListAction(
     added: merge.totalCopies,
     path: editorPath(creator.profile.username, cube.slug),
   };
+}
+
+/**
+ * True when a confirmed row would file a legend, rune or battlefield in Main. The
+ * importer never sends one (`sectionForPick` re-files them), so this refuses a
+ * forged request rather than quietly correcting it.
+ */
+function misplacedRow(
+  rows: { cardId: string; section: CubeSection }[],
+  known: { id: string; type: string }[],
+): boolean {
+  const typeById = new Map(known.map((card) => [card.id, card.type]));
+  return rows.some((row) => !sectionAllowsType(row.section, typeById.get(row.cardId) ?? ""));
 }
 
 /** One resolved row the user confirmed. */
@@ -861,8 +927,9 @@ export async function commitImportAction(
   const namesById = new Map(known.map((c) => [c.id, c.name]));
   const unknown = entries.find((e) => !namesById.has(e.cardId));
   if (unknown) return { error: `That card no longer exists: ${unknown.cardId}` };
-  const token = known.find(isTokenCard);
-  if (token) return tokenError(token);
+  const refused = known.map(notOfferedError).find(Boolean);
+  if (refused) return refused;
+  if (misplacedRow(entries, known)) return { error: MAIN_SECTION_REFUSAL };
 
   // One statement, not one per line: `mergeImportRows` has already collapsed
   // duplicates, so the whole import is a single upsert and a single
@@ -914,16 +981,20 @@ export async function saveCubeEditsAction(
   if (missing) return { error: `That card no longer exists: ${missing}` };
 
   // Refused before anything is written, so a batch is all or nothing. Removes
-  // are not checked: taking a token out is always allowed. A replace is, on
-  // its "to" side, unless it only switches between printings of one token.
-  const tokenAdd =
-    plan.adds.map((row) => byId.get(row.cardId)!).find(isTokenCard) ??
+  // are not checked: taking a token or a retired printing out is always
+  // allowed. A replace is, on its "to" side (see `swapRefusal`).
+  const refused =
+    plan.adds.map((row) => notOfferedError(byId.get(row.cardId)!)).find(Boolean) ??
     plan.replaces
-      .filter(
-        (swap) => isTokenCard(byId.get(swap.toCardId)!) && !isTokenCard(byId.get(swap.fromCardId)!),
-      )
-      .map((swap) => byId.get(swap.toCardId)!)[0];
-  if (tokenAdd) return tokenError(tokenAdd);
+      .map((swap) => swapRefusal(byId.get(swap.fromCardId)!, byId.get(swap.toCardId)!))
+      .find(Boolean);
+  if (refused) return refused;
+  if (
+    plan.adds.some((row) => !sectionAllowsType(row.section, byId.get(row.cardId)!.type)) ||
+    plan.replaces.some((swap) => !sectionAllowsType(swap.section, byId.get(swap.toCardId)!.type))
+  ) {
+    return { error: MAIN_SECTION_REFUSAL };
+  }
 
   const log: Omit<NewCubeChange, "cubeId" | "actorId" | "actorUsername">[] = [];
 

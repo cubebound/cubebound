@@ -50,6 +50,8 @@ export function resolveCubeTab(param: string | string[] | undefined): CubeTab {
 }
 
 /** The two tabs that show the cube's cards, and so take the view controls. */
+export const CARD_TABS: readonly CubeTab[] = ["cube", "maybeboard"];
+
 export function tabShowsCards(tab: CubeTab): boolean {
-  return tab === "cube" || tab === "maybeboard";
+  return CARD_TABS.includes(tab);
 }

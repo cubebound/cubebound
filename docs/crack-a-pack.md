@@ -94,6 +94,12 @@ cards, which reads as a glitch rather than a design choice.
 - **Every render logs what it cost** (`[pack.png] … in=…KB out=…KB …ms`), so
   Vercel's logs answer "is this too expensive" with numbers. Inbound is the
   figure to watch; it is bandwidth we never used to spend.
+- **Downloads are counted and previews deliberately are not.** A request with
+  `dl` records `export_pack_image` ([monitoring.md](monitoring.md)); a preview
+  renders on every Shuffle and is already costed by the log line above, so
+  counting it would bury the number that means something. Because of the
+  `max-age=3600` above, downloading the same pack again within the hour is
+  served from the browser cache and not counted.
 - **Not built, deliberately:** a pack permalink and an `og:image`. That is where
   the cost changes character, because unfurlers refetch repeatedly and carry no
   cookies, and it would need a visibility-aware cache policy that the sign-in

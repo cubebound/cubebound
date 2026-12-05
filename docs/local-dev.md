@@ -39,3 +39,10 @@ a session is what locked the dev admin out once.
 mailbox. They exist to be found, not used. Follow and search from your own
 account; `-- --follow-as <yourname>` has them follow your cubes so follower
 counts appear where you will actually look.
+
+**Restarting `npm run dev` does not clear the shared caches.** The dev server
+keeps Next's data cache on disk in `.next/cache/fetch-cache`, so the popularity
+snapshot (an hour), card identities (an hour) and the card pool (six hours)
+survive a restart; the layering is in [page-speed.md](page-speed.md). After
+seeding cubes or syncing cards, delete that directory and then restart to see
+the new numbers or rows straight away.

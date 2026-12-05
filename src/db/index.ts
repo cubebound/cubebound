@@ -43,9 +43,18 @@ function required(name: string): string {
  *
  * prepare: false is required when connecting through Supabase's transaction
  * pooler (port 6543), which does not support prepared statements.
+ *
+ * `fetch_types: false` stops postgres-js reading the whole `pg_type` catalog
+ * on **every new connection** to learn the array types. With `idle_timeout`
+ * churning connections on purpose, that was 129k catalog reads and about a
+ * tenth of the project's metered egress. Drizzle's array columns parse the
+ * string form themselves, so nothing changes for them; **a raw `sql` fragment
+ * that returns an array now arrives as a Postgres array literal**, and must be
+ * decoded with `.mapWith(<an array column>)`. See docs/database.md.
  */
 const client = postgres(required("DATABASE_URL"), {
   prepare: false,
+  fetch_types: false,
   max: 6,
   idle_timeout: 20,
   connect_timeout: 10,

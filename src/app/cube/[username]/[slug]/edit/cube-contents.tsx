@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 
 import {
   adjustQuantityAction,
@@ -11,11 +11,44 @@ import {
 import CubeSections from "@/components/cube-sections";
 import type { CardPrinting } from "@/db/queries/cards";
 import type { CubeCardRow } from "@/db/queries/cubes";
+import { callAction } from "@/lib/call-action";
 import type { CardPopularityView } from "@/lib/card-popularity";
 import type { CubeView } from "@/lib/cube-view";
-import { CUBE_SECTIONS, CUBE_SECTION_LABELS, type CubeSection } from "@/lib/riftbound";
+import {
+  CUBE_SECTIONS,
+  CUBE_SECTION_LABELS,
+  sectionAllowsType,
+  type CubeSection,
+} from "@/lib/riftbound";
 
 const rowKey = (card: CubeCardRow) => `${card.id}:${card.section}`;
+
+/**
+ * A change the list can show before the server confirms it.
+ *
+ * Moving and removing are fully determined by the row already on screen, so
+ * they apply on the click and settle onto the revalidated rows when the action
+ * returns; a refused or dropped request rolls back on its own, because an
+ * optimistic value only lives as long as its transition. Switching printing is
+ * deliberately not here: the new printing's name and art are not on the client,
+ * so showing it early would mean the old art under the new id.
+ */
+type PendingEdit =
+  | { kind: "remove"; card: CubeCardRow; all: boolean }
+  | { kind: "move"; card: CubeCardRow; to: CubeSection };
+
+function applyEdit(rows: CubeCardRow[], edit: PendingEdit): CubeCardRow[] {
+  const key = rowKey(edit.card);
+  const take = edit.kind === "remove" && edit.all ? edit.card.quantity : 1;
+  const next = rows
+    .map((row) => (rowKey(row) === key ? { ...row, quantity: row.quantity - take } : row))
+    .filter((row) => row.quantity > 0);
+  if (edit.kind === "remove") return next;
+  const targetKey = `${edit.card.id}:${edit.to}`;
+  return next.some((row) => rowKey(row) === targetKey)
+    ? next.map((row) => (rowKey(row) === targetKey ? { ...row, quantity: row.quantity + 1 } : row))
+    : [...next, { ...edit.card, section: edit.to, quantity: 1 }];
+}
 
 const selectClass =
   "h-7 min-w-0 rounded-md border border-line bg-sunken px-1 text-[11px] text-muted " +
@@ -46,25 +79,41 @@ export default function CubeContents({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [shown, addPending] = useOptimistic(cards, applyEdit);
+  const [, startTransition] = useTransition();
+
+  /** Shows the edit now and runs the action behind it; see `PendingEdit`. */
+  function runOptimistic(edit: PendingEdit, work: () => Promise<{ error?: string }>) {
+    setError(null);
+    startTransition(async () => {
+      addPending(edit);
+      await callAction(work, setError);
+    });
+  }
 
   async function run(card: CubeCardRow, work: () => Promise<{ error?: string }>) {
     setBusy(rowKey(card));
     setError(null);
-    const result = await work();
+    const result = await callAction(work, setError);
     setBusy(null);
-    if (result.error) setError(result.error);
-    return !result.error;
+    return result !== null;
   }
 
   /** Every control here acts on ONE copy, matching what the list shows. */
   const removeCopy = (card: CubeCardRow) =>
-    run(card, () => adjustQuantityAction(cubeId, card.id, card.section, -1));
+    runOptimistic({ kind: "remove", card, all: false }, () =>
+      adjustQuantityAction(cubeId, card.id, card.section, -1),
+    );
 
   const removeAll = (card: CubeCardRow) =>
-    run(card, () => removeCardAction(cubeId, card.id, card.section));
+    runOptimistic({ kind: "remove", card, all: true }, () =>
+      removeCardAction(cubeId, card.id, card.section),
+    );
 
   const moveCopy = (card: CubeCardRow, to: CubeSection) =>
-    run(card, () => moveCardAction(cubeId, card.id, card.section, to));
+    runOptimistic({ kind: "move", card, to }, () =>
+      moveCardAction(cubeId, card.id, card.section, to),
+    );
 
   const switchPrinting = (card: CubeCardRow, toCardId: string) =>
     run(card, () => swapPrintingAction(cubeId, card.id, toCardId, card.section));
@@ -78,13 +127,20 @@ export default function CubeContents({
       aria-label={`Section for ${card.name}`}
       value={card.section}
       disabled={busy === rowKey(card)}
-      onChange={async (event) => {
+      onChange={(event) => {
         const to = event.target.value as CubeSection;
-        if (await moveCopy(card, to)) onMoved?.(to);
+        // The modal follows the copy at once. If the move is refused the row
+        // springs back and CubeSections' fallback finds the card where it was.
+        moveCopy(card, to);
+        onMoved?.(to);
       }}
       className={className}
     >
-      {CUBE_SECTIONS.map((value) => (
+      {/* No Main for a legend, rune or battlefield. The copy's own section stays
+          listed so a row filed before that rule still shows where it is. */}
+      {CUBE_SECTIONS.filter(
+        (value) => value === card.section || sectionAllowsType(value, card.type),
+      ).map((value) => (
         <option key={value} value={value}>
           {CUBE_SECTION_LABELS[value]}
         </option>
@@ -140,7 +196,7 @@ export default function CubeContents({
       )}
 
       <CubeSections
-        cards={cards}
+        cards={shown}
         view={view}
         {...(sections ? { sections } : {})}
         {...(popularity ? { popularity } : {})}

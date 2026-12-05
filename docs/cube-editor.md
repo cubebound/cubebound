@@ -15,8 +15,26 @@
   tab row; they are reached from links inside the edit panel and by URL.
   **Both routes must keep working**: `check:cube-ownership` and
   `check:browse-grid` navigate straight to `?mode=browse`.
-- **Tab links are built from `CUBE_TABS.map`, so `modeLink`/`tabLink` set `key`
-  on the element they return.** Missing it is a React warning rather than a
+- **Switching tabs is client state and costs no request.** Every tab is built
+  from data the page reads anyway, so on any of the five both pages render all
+  of them and `CubeTabRow` / `CubeTabPanel` (`src/components/cube-tab-switch.tsx`)
+  pick which shows. A tab click used to be a full render of a dynamic route,
+  re-reading the cube, the viewer, every card and the follow state to show the
+  same cards under another heading. **The URL stays the source of truth**: a
+  click `pushState`s the tab's URL, the active tab is read back through
+  `useSearchParams`, so Back and Forward move between tabs, a copied link opens
+  on its tab, and an action's revalidation re-renders for the tab you are on.
+  **Panels are hidden, not unmounted**, so returning to a 500-tile Mainboard
+  redraws nothing and a half-written primer survives a look at Analytics. The
+  price is that every visit reads the change log (one capped, indexed query in
+  the round it already makes) and, in the editor, the printings for the
+  maybeboard as well as the cube. The edit panel reads its board from the
+  active tab (`useCubeTab`) rather than a prop, so it still opens on the board
+  you are looking at. From `browse` and `import` the tab links stay ordinary
+  navigations, because those modes replace the panels rather than sit beside
+  them.
+- **Tab links are built from `CUBE_TABS.map`, so `CubeTabRow` sets `key` on
+  each.** Missing it is a React warning rather than a
   crash, and the way that surfaced is worth knowing: in dev it makes Next POST
   to `/__nextjs_original-stack-frames`, which `check:cube-ownership` then
   captures instead of the Add server action, and the check fails with
@@ -30,7 +48,8 @@
   filter/grid browser **in place of** the cube list; `?mode=maybeboard`,
   `?mode=primer`, `?mode=analytics` and `?mode=log` are the other four tabs, and
   `?mode=import` is the bulk importer. Browse mode is only rendered when active,
-  so the unfiltered card query isn't paid for on every editor load.
+  so the unfiltered card query isn't paid for on every editor load; the five
+  tabs, by contrast, all render together (above).
 - **There is no "Browse cards" tab, deliberately.** Browse is the heaviest read
   on the site, and leading with it is what turned a run of edits into a run of
   round trips. Its slot in the tab row is the Edit trigger; browse is still
@@ -78,10 +97,35 @@
   wrote once per click, so a run of edits was a run of round trips against a
   pool of six. **Escape hides the panel and keeps the batch**; only Discard All
   throws it away, and a `beforeunload` warns if you leave with one pending,
-  because staged work lives only in that tab.
+  because staged work lives only in that tab. **A Save that fails keeps the
+  batch too**: nothing is cleared until the write comes back, and a dropped
+  request says nothing was saved and to press Save again. Before it went
+  through `callAction` a lost Save left the button stuck on saving.
+- **A Save from a tab older than the live deploy carries its batch across the
+  reload it asks for.** Pressing Save again cannot work there, because the
+  action id belongs to the replaced build, and a reload used to throw the batch
+  away; that is how a deploy silently lost editor saves (Sentry
+  `JAVASCRIPT-NEXTJS-6`). So on that one error the rows are stashed in the
+  tab's `sessionStorage` under `cubebound.staged-edits.<cubeId>`, and the
+  message says nothing was saved and the changes will come back after a
+  reload. The next load takes the stash **once**, checks the rows' shape, caps
+  them at `MAX_STAGED_ROWS`, reopens the panel with them and says how many
+  came back. It takes it inside a `requestAnimationFrame` in an effect: the
+  set-state-in-effect lint forbids setting state in the effect body, and
+  taking it in the frame stops a dev double-run from consuming it twice. The
+  `beforeunload` warning stands down while a stash exists, since that reload
+  is the one the panel asked for. **The stash is written on this error only,
+  never on ordinary edits**, so staged work still lives only in the tab
+  otherwise, and the server re-validates every row on Save as it always does.
+  If storage is unavailable nothing is stashed and the reload loses the batch,
+  as before. None of this relies on Vercel's Skew Protection, which would
+  prevent the error at the platform.
 - **It has two type-aheads and only one of them touches the database.** Add
-  searches the whole card pool through `quickSearchAction` (two round trips per
-  debounced keystroke). Remove/Replace searches **the cube's own contents**,
+  searches the whole card pool through `quickSearchAction`, which runs the
+  search alongside the ownership gate rather than after it, so a debounced
+  keystroke costs one round trip in sequence and the rows are discarded if the
+  gate refuses; a failed search shows the panel's error line, where an
+  `{ error }` used to read as no results. Remove/Replace searches **the cube's own contents**,
   which the page has already loaded to render the list, so it is passed down as
   a prop and filtered client-side for **no query at all**. The remove picker
   lists **one entry per copy** — two copies of a printing are two entries, and
@@ -154,7 +198,9 @@
   http/https/mailto. `npm run check:primer-safety` renders hostile markdown
   through the real component and fails if anything executable survives — run it
   after touching that component. The public cube view renders the primer with
-  the same component.
+  the same component. The editor's live preview reads the draft through
+  `useDeferredValue`, so parsing a long primer on every change never makes the
+  textarea lag behind the keyboard.
 - **The primer editor has a formatting toolbar, and it is a toolbar rather than
   a WYSIWYG editor.** The primer is stored as markdown and rendered with
   `rehype-sanitize` and no `rehype-raw`, so a rich-text surface would have to
@@ -194,6 +240,16 @@
   slot, add one to the target — and both merge into whatever is already there
   rather than dropping the copy being moved. Never write an action that moves a
   whole row when the UI is showing individual copies.
+- **Moving and removing a copy from the detail modal show on the click.**
+  `cube-contents.tsx` keeps the rows in `useOptimistic` and applies the same
+  take-one-add-one rule as the action (`applyEdit`), so the list and the modal
+  change before the editor re-renders; a refused or dropped request rolls back
+  when its transition ends, and the modal's fallback lookup in
+  `cube-sections.tsx` finds the card where it really is. **Switching printing
+  still waits**: the new printing's name and art are not on the client, so an
+  optimistic swap would show the old art under the new id. A new per-copy
+  control belongs in `applyEdit` only if its result is fully known from the row
+  on screen.
 - The text view labels rows with their printing id only when a card sits in one
   section under more than one printing (`ambiguousBaseIds`); otherwise the
   names alone are unambiguous and the ids are noise.
@@ -212,19 +268,41 @@
   **A replace is only a `printing_switched` when both sides share a `base_id`** —
   the same rule `swapPrintingAction` applies one edit at a time — and otherwise
   logs as a removal plus an addition, because that is what it is.
-- **Every add path refuses a token server-side; taking one out is never
-  refused.** The searches and the import catalog already hide tokens (see
-  [card-browser.md](card-browser.md)), so a person never reaches the refusal;
-  it is there for a forged request. `tokenError` in `src/app/cube/actions.ts`
-  guards `addCardAction`, `adjustQuantityAction` when `delta > 0`,
-  `swapPrintingAction` when only the "to" side is a token,
-  `saveCubeEditsAction`, `commitImportAction` and `createCubeFromListAction`,
-  each against rows it has already read, which is why `getCardsByIds` carries
-  `supertype`. `saveCubeEditsAction` checks its adds, and the "to" side of a
-  replace unless both sides are tokens, **before anything is written**, so a
-  batch with a token in it writes nothing. Removing, decrementing or moving a
-  token always works, because a cube may hold one from before the rule and has
+- **Every add path refuses a token or a retired promo printing server-side;
+  taking one out is never refused.** The searches, the import catalog and the
+  printing picker already hide both (see [card-browser.md](card-browser.md)),
+  so a person never reaches the refusal; it is there for a forged request.
+  `notOfferedError` in `src/app/cube/actions.ts` guards `addCardAction`,
+  `adjustQuantityAction` when `delta > 0`, `saveCubeEditsAction`,
+  `commitImportAction` and `createCubeFromListAction`, and `swapRefusal` guards
+  the "to" side of `swapPrintingAction` and of a staged replace, letting
+  through only a switch between two printings of one token. Each checks rows it
+  has already read, which is why `getCardsByIds` carries `supertype` and
+  `setCode`. The promo refusal names the printing and says to add its normal
+  printing instead. `saveCubeEditsAction` checks **before anything is written**,
+  so a batch with either in it writes nothing. Removing, decrementing or moving
+  one always works, because a cube may hold one from before the rule and has
   to be able to shed it.
+- **Legends, runes and battlefields never sit in Main; every other section
+  takes any card.** In Main they would be dealt into main packs and shown as
+  main-deck cards, and before the rule a hand-resolved import line, a `Main:`
+  header or a per-copy move could put them there. `sectionAllowsType` in
+  `src/lib/riftbound.ts` is the rule, and the sideboard and maybeboard stay
+  open to anything the owner sets aside. **The interface never offers the
+  move**: the per-copy section select and the import preview's dropdown drop
+  Main for these three types (the per-copy select still lists the copy's current
+  section, so a row filed before the rule shows where it is), the importer
+  re-files them (below), and a Remove/Replace whose incoming legend, rune
+  or battlefield cannot take a Main copy's place is staged as a remove plus an add
+  into the card's own section, which is what that swap amounts to anyway.
+  **The server refuses rather than coerces**, returning `MAIN_SECTION_REFUSAL`
+  from `addCardAction` with an explicit section, `adjustQuantityAction` when
+  `delta > 0`, `moveCardAction`, `swapPrintingAction`, `saveCubeEditsAction`
+  (adds and replaces, checked before anything is written) and, through
+  `misplacedRow`, `commitImportAction` and `createCubeFromListAction`. Nothing
+  honest reaches it, so quietly correcting a forged request would only hide
+  one. Moving or removing a copy *out* of Main always works. Existing rows
+  were moved by migration `0014`.
 - **Bulk import never guesses.** The Import tab parses a pasted list
   (`src/lib/import-list.ts`, pure and catalog-driven): optional leading
   quantity (`2 Fury Rune` / `2x Fury Rune`), `#` and `//` comments, and
@@ -244,6 +322,15 @@
   Without this a real 426-line buylist missed on all 111 of its champion lines.
   Tokens are not in the catalog, so a pasted "Gold" comes back unmatched
   rather than adding one, while a card named after a token still matches.
+  **A line resolved by hand files by the picked card, through
+  `sectionForPick`**: a section chosen in the preview, else the header above
+  the line, else the card's type. `resolveLine` can only apply the type
+  fallback to an exact match, so picked lines used to default to Main, and
+  battlefields picked from the dropdown landed in a production cube's main deck.
+  **Whichever wins, a legend, rune or battlefield is never filed in Main**:
+  `sectionForPick` and `resolveLine` both pass the result through
+  `placeInSection`, so a `Main:` header or a Main pick re-files one to its own
+  section rather than being refused at commit.
   The preview writes nothing; commit takes resolved rows
   rather than re-parsing, so the user's picks survive, and re-validates every
   one server-side through `mergeImportRows`. Imports append and increment, and
@@ -312,7 +399,8 @@
   `getSetStarterCards` collapses printings by the browser's rule (see
   [printings.md](printings.md)) and files each card by `defaultSectionForType`.
 - **A starter list leaves out what is not a card to start a cube with.** Tokens
-  by the shared rule (`realCard`; see [card-browser.md](card-browser.md)),
+  and retired promo printings by the shared rule (`offeredCard`; see
+  [card-browser.md](card-browser.md)),
   basic runes by supertype, and anything whose id is not an ordinary `SET-NNN`
   shape (`^[A-Z]+-[0-9]+[a-z]?(-[a-z]+)?$`), which catches the `VEN-R0n` basic
   runes and the `VEN-SPn` special-slot reprints. A Showcase

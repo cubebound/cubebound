@@ -18,17 +18,17 @@ import { readFileSync } from "node:fs";
 
 import postgres from "postgres";
 
+import { openPage } from "./lib/chrome";
 import { fromEnvFile } from "./lib/env";
 import { createTestAccount } from "./lib/test-account";
 
 import { addCubeCard, createCube, getCubeCards } from "../src/db/queries/cubes";
-import { TOKEN_ID_PATTERN } from "../src/lib/card-ids";
+import { RETIRED_SETS, TOKEN_ID_PATTERN } from "../src/lib/card-ids";
 import { canEditCube } from "../src/lib/cube-access";
 import { defaultSectionForType, isCubeSection } from "../src/lib/riftbound";
 import { slugify, uniqueSlug } from "../src/lib/slug";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
-const CDP = process.env.CDP_URL ?? "http://127.0.0.1:9222";
 
 const sql = postgres(fromEnvFile("DATABASE_URL"), { prepare: false });
 
@@ -255,37 +255,15 @@ try {
   );
 
   // ---- capture a real Add request as the owner, then replay it as others ----
-  const targets = await (await fetch(`${CDP}/json/list`)).json();
-  const page = targets.find((t: { type: string }) => t.type === "page");
-  if (!page) throw new Error("no Chrome page target; is Chrome running with --remote-debugging-port?");
-  const ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((r) => (ws.onopen = r));
-
-  let id = 0;
-  const pendingCalls = new Map<number, (m: unknown) => void>();
+  const page = await openPage();
+  const { send, evaluate } = page;
   let captured: { url: string; method: string; headers: Record<string, string>; postData?: string } | null =
     null;
-  ws.onmessage = (e) => {
-    const m = JSON.parse(e.data as string);
-    if (m.id && pendingCalls.has(m.id)) {
-      pendingCalls.get(m.id)!(m);
-      pendingCalls.delete(m.id);
-    }
-    if (m.method === "Network.requestWillBeSent") {
-      const r = m.params.request;
-      if (r.method === "POST" && !captured) captured = r;
-    }
-  };
-  const send = (method: string, params: object = {}) => {
-    const msgId = ++id;
-    ws.send(JSON.stringify({ id: msgId, method, params }));
-    return new Promise<{ result?: { result?: { value?: string } } }>((r) =>
-      pendingCalls.set(msgId, r as (m: unknown) => void),
-    );
-  };
-  const evaluate = async (expression: string) =>
-    (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }))
-      .result?.result?.value;
+  page.onEvent((method, params) => {
+    if (method !== "Network.requestWillBeSent") return;
+    const r = params.request as NonNullable<typeof captured>;
+    if (r.method === "POST" && !captured) captured = r;
+  });
 
   await send("Page.enable");
   await send("Runtime.enable");
@@ -348,7 +326,7 @@ try {
   expect(Boolean(added), "owner's Add should have added the card");
   expect(added?.section === "main", `unit should land in main, got ${added?.section}`);
 
-  ws.close();
+  await page.close();
 
   // Replay the captured Server Action request under other identities.
   const request = captured as { url: string; headers: Record<string, string>; postData?: string } | null;
@@ -400,22 +378,35 @@ try {
       `replay is not exercising the action: the owner's own replay changed nothing (${baseline} -> ${afterOwner})`,
     );
 
-    // Tokens are not cards: the owner's own request, with the card swapped for
-    // a token, must be refused. The searches never offer one, so this is the
-    // forged request the server-side refusal exists for.
+    // Neither a token (not a card) nor a retired promo printing (a card the
+    // site no longer hands out) may go in a cube: the owner's own request, with
+    // the card swapped for one, must be refused. The searches never offer
+    // either, so this is the forged request the server-side refusal exists for.
     const [token] = await sql<{ id: string }[]>`
       select id from cards
        where supertype is not distinct from 'Token' or id ~ ${TOKEN_ID_PATTERN}
        order by id limit 1`;
+    const [retired] = await sql<{ id: string }[]>`
+      select id from cards
+       where set_code in ${sql([...RETIRED_SETS])}
+         and not (supertype is not distinct from 'Token' or id ~ ${TOKEN_ID_PATTERN})
+       order by id limit 1`;
     const addedId = added?.id ?? "";
-    if (!token) {
-      failures.push("no token row in this database; the token replay was skipped");
-    } else if (!addedId || !request.postData.includes(JSON.stringify(addedId))) {
-      failures.push(`the captured Add does not carry ${addedId}; the token replay was skipped`);
-    } else {
+    for (const [label, forbidden] of [
+      ["token", token],
+      ["retired promo printing", retired],
+    ] as const) {
+      if (!forbidden) {
+        failures.push(`no ${label} row in this database; the ${label} replay was skipped`);
+        continue;
+      }
+      if (!addedId || !request.postData.includes(JSON.stringify(addedId))) {
+        failures.push(`the captured Add does not carry ${addedId}; the ${label} replay was skipped`);
+        continue;
+      }
       const forged = {
         ...request,
-        postData: request.postData.replaceAll(JSON.stringify(addedId), JSON.stringify(token.id)),
+        postData: request.postData.replaceAll(JSON.stringify(addedId), JSON.stringify(forbidden.id)),
       };
       const before = await getCubeCards(cube.id);
       const headers: Record<string, string> = {};
@@ -438,8 +429,8 @@ try {
       await res.text();
       const after = await getCubeCards(cube.id);
       expect(
-        !after.some((c) => c.id === token.id) && after.length === before.length,
-        `the owner's Add with ${token.id} swapped in put a token in the cube`,
+        !after.some((c) => c.id === forbidden.id) && after.length === before.length,
+        `the owner's Add with ${forbidden.id} swapped in put a ${label} in the cube`,
       );
     }
   }

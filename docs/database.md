@@ -39,13 +39,17 @@ Migrations, in order — `0000` initial · `0001` add + backfill `base_id` ·
 `0010` `cube_follows` (+ RLS) · `0011` `cubes.cover_card_id` ·
 `0012` moderation: `users.is_admin` / `users.suspended_at`, `cubes.hidden_at` /
 `hidden_reason`, `moderation_log` (+ RLS) · `0013` `cube_cards_cube_id_section_idx`
-(**applied to both environments by hand — see [environments.md](environments.md)**).
+(**applied to both environments by hand — see [environments.md](environments.md)**) ·
+`0014` moves every Legend, Rune and Battlefield row out of `main` into its own
+section (merging capped at 99, one unattributed `copy_moved` per row, no
+`cubes.updated_at` bump).
 
 Migrations are applied **per environment and by hand** — see [environments.md](environments.md).
 A migration in a merged branch is not live until production is migrated.
 
-`0001`'s suffix-stripping rule is superseded by `0003`; only `0003` must stay in
-step with `src/lib/card-ids.ts`. Adding a column to a populated table means
+`0001`'s suffix-stripping rule is superseded by `0003`, and `0003` by the
+recompute SQL every sync runs; what a `base_id` rule change edits is in
+[printings.md](printings.md). Adding a column to a populated table means
 add-nullable → backfill → set-not-null, never `ADD COLUMN NOT NULL`.
 
 ## Writing queries
@@ -58,6 +62,17 @@ add-nullable → backfill → set-not-null, never `ADD COLUMN NOT NULL`.
   `operator does not exist: uuid = text` — while the cube lists, which use the
   same fragment through a query that joins `users`, worked fine. Write
   `"cubes"."id"`.
+
+- **A raw `sql` fragment that returns an array arrives as a string; decode it
+  with `.mapWith(<an array column>)`.** The driver runs with `fetch_types:
+  false` (why is in [page-speed.md](page-speed.md)), so it no longer knows the
+  array types and hands back a Postgres array literal such as
+  `{"ahri, alluring|Unit",…}`. Borrowing a `text[]` column's decoder parses it:
+  `readCubeCardSets` does `.mapWith(cards.tags)` on its `array_agg`. Nothing
+  throws without it. Code expecting an array iterates the string instead, and
+  for popularity that would have counted characters as cards and made every
+  percentage quietly wrong, which is why `check:pool` asserts the decoded keys.
+  Drizzle's own array columns parse the literal themselves and are unaffected.
 
 - **No two concurrent queries may share a result shape.** Production once
   rendered a rarity filter whose only option was **"966"** — the card count.

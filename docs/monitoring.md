@@ -10,7 +10,11 @@
   exception to the `NEXT_PUBLIC_` rule in the root [CLAUDE.md](../CLAUDE.md). An auth
   token is not, and must never carry that prefix.
   Session replay is off deliberately: replays record the DOM, which here
-  includes other people's unlisted cube names. Traces sample at 10% to protect
+  includes other people's unlisted cube names. Its recorder code is also
+  left out of the browser bundle, with the SDK's debug logging
+  (`bundleSizeOptimizations` in `next.config.ts`), so visitors do not
+  download what never runs; turning replay on means removing those flags. Traces sample at 10% (except on
+  edge, where they are off, see below) to protect
   the free-tier quota — that rate is the dial to turn down first if quota gets
   tight, since a plain page load already sends session envelopes.
   `error.tsx` shows the digest Sentry indexes the event under, so a tester
@@ -31,22 +35,108 @@
   that could not already see it. **The same reasoning would not cover a
   third-party analytics script** — moving to one means redacting cube paths
   through `beforeSend` first, the way session replay is off in Sentry.
+- **Exports are counted as Web Analytics custom events, and this list is the
+  registry.** Each answers one question: are people other than a cube's owner
+  taking it away to draft?
+
+  | Event | Sent from | Properties |
+  | --- | --- | --- |
+  | `export_draftmancer` | `draftmancer.txt` route, on a served file | `viewer`, `seats` |
+  | `export_pack_image` | `pack.png` route, downloads (`dl`) only | `viewer` |
+  | `export_deck_list` | `draft/deck-export.tsx`, after a clipboard write | `board` (`main` \| `side`) |
+
+  `viewer` is `owner`, `signed_in` or `anonymous`, from `canEditCube`. Adding
+  an event or a property also moves `/privacy` (see
+  [share-previews-and-seo.md](share-previews-and-seo.md)). **No event carries a cube slug, cube id or username.** The
+  pathname reasoning above covers what Vercel sees incidentally as the host; it
+  does not cover fields we choose to send, and an unlisted cube's URL is its
+  secret. **An event carries at most two properties**, to stay inside Pro's
+  per-event property limit, which is why `viewer` is listed first.
+- **The two route events are sent server-side by `recordExport`**
+  (`cube/[username]/[slug]/export-request.ts`), because an ad blocker drops the
+  browser beacon and a click would count downloads that then failed. It is
+  called only once the response body exists, never inside `readExportRequest`,
+  so a 404, 400 or 401 is never counted. `after()` sends it once the response
+  has gone, so a slow insights endpoint never delays a download.
+  **Only `user-agent` and `x-forwarded-for` are forwarded to `track`**:
+  `@vercel/analytics/server` copies any `cookie` header it is handed onto its
+  own POST, and the cookie on these requests is the Supabase session. The deck
+  list has no request to hook, so it is client-side; what that costs is in
+  [draft.md](draft.md).
+- **Server-side events need `VERCEL_WEB_ANALYTICS_ENDPOINT` set for Production
+  to `https://cubebound.gg/_vercel/insights/event`.** `track` posts to that
+  variable or else to `VERCEL_URL`, and in production `VERCEL_URL` is the
+  `*.vercel.app` host, which Deployment Protection (Vercel Authentication, on
+  for every deployment except custom domains) refuses. A full `https` value is
+  used as-is. **Without it the events fail silently**: the error reaches only
+  `console.error` in the runtime logs, and the dashboard simply shows no
+  server events. Locally there is no `VERCEL_URL`, so `track` sends nothing and
+  logs `[Vercel Web Analytics] Track "…"` to the dev server console, which is
+  how to check a change.
 
 ## Current state
 
 - **Sentry is on in production.** `NEXT_PUBLIC_SENTRY_DSN` is set in Vercel and
   verified sending: a page load produces envelopes to the project's ingest host,
   and a deliberately thrown error produces two more. Client and edge/server
-  capture share the same options; only the client path has been proven
+  capture share the same options, bar tracing on edge; only the client path has been proven
   end-to-end, because proving the server path means causing a real production
   error. `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` are still unset,
   so stack traces are minified — those three additionally get readable ones, and
-  **`SENTRY_AUTH_TOKEN` is a real secret**, unlike the DSN. See "Share previews,
-  crawling and monitoring".
-- **The site runs on free tiers with no payment method on Vercel**, so there is
-  no bill to cap and **"set a spend cap" is not the control** — an earlier
-  version of these docs said it was, repeatedly, and it was wrong. Exceeding
-  Hobby limits degrades or pauses the project rather than charging anything, so
-  the goal is staying inside them: keep per-request query counts low (see [page-speed.md](page-speed.md)), keep card images on Riot's CDN, and check Vercel → Usage and
-  Supabase → Usage for actual headroom rather than guessing. Usage was
-  comfortably low as of 16 August 2026.
+  **`SENTRY_AUTH_TOKEN` is a real secret**, unlike the DSN.
+- **What going over a limit does depends on the plan, so check which plan a
+  service is on (its billing page) before choosing the control.** On a free
+  plan there is no bill to cap and **"set a spend cap" is not the control** —
+  an earlier version of these docs said it was, repeatedly, while both services
+  were on free plans, and it was wrong. Exceeding a free plan's limits degrades,
+  restricts or pauses the project rather than charging anything, so the goal
+  there is staying inside them. On a paid plan, usage past what is included is
+  billed, and spend management is the control. Either way the levers are the
+  same: keep per-request query counts low (see [page-speed.md](page-speed.md)), keep card images on Riot's CDN, keep crawlers off URL variants (`robots.ts`, see [share-previews-and-seo.md](share-previews-and-seo.md)), and check Vercel → Usage and
+  Supabase → Usage for actual headroom rather than guessing.
+- **The Vercel team is on Pro, billed since 12 November 2026**, so Vercel usage
+  past what is included is billed rather than pausing the project, and Web
+  Analytics custom events are available. **Before that, on Hobby, Fluid Active
+  CPU was the limit that bound**: 4 CPU-hours over a **rolling 30-day window**,
+  and going over would have paused the project until old usage aged out. It
+  came within 10% of that on 3 October 2026 with traffic flat day to day, which
+  is why the middleware work below happened, and why a slow climb here is
+  still a warning and not noise: on Pro it is a bill.
+- **Look under Usage → Fluid Active CPU, and use its Type tab.** That splits
+  middleware from functions, which is the first question to answer: at that
+  alert, middleware was 49% of the total. Per-route CPU needs Observability
+  Plus, an add-on that was not available on Hobby; without it the Type and
+  Runtime tabs are the resolution there is.
+- **Supabase egress is a metered quota, and it is the one that has been
+  exceeded.** The free plan's 5 GB a cycle was overrun in November 2026 (5.9
+  GB), and going over a free quota ends in the project being restricted after a
+  grace period. Almost all of it was "Shared Pooler Egress": query results sent
+  to Vercel. **Find the cause under Supabase Reports / Observability → Query
+  Performance, sorted by rows processed, and weigh each line by how wide its
+  rows are, not by time.** A fast query returning full card rows to every cold
+  instance outweighs a slow one returning a count. What was fixed, and the shared
+  cache that fixed it, is in [page-speed.md](page-speed.md).
+- **Each real popularity read logs `card popularity: reading every cube's
+  card set from the database`**, so Vercel's runtime logs show when and under
+  which path it ran, which `pg_stat_statements` cannot. Expect about one an
+  hour. Reads clustered just after the hour mean per-instance copies of the
+  refresh; reads on `/edit` or other mutating paths mean `revalidatePath` soft
+  tags expiring the entry; a burst at each deploy means the cache key churned
+  ([page-speed.md](page-speed.md) has all three).
+- **Middleware runs on every non-static request bar the crawler files,
+  prefetches included**, so a
+  cost added there is multiplied by all traffic, including crawlers and the
+  `<Link>` prefetches of visitors who never click. **Its CPU is a
+  per-invocation cost, not a per-line one.** Middleware runs on the edge
+  runtime, where a low-traffic site lands mostly on cold isolates that load the
+  whole bundle (about 530 KB, mostly Supabase and Sentry) before the function
+  body runs. So an early return inside it saves almost nothing: skipping the
+  session refresh for cookieless requests left middleware's share unchanged at
+  about half. What moves it is fewer invocations, a smaller bundle, or a warm
+  runtime: `proxy.ts` on Node (the Next 16 replacement for `middleware.ts`) is
+  the untried large lever. Narrowing the matcher is limited by the prefetch
+  rule in [auth.md](auth.md), so it skips only what middleware could never act
+  on: `robots.txt`, `sitemap.xml` and `riot.txt` are excluded, because the bots
+  fetching them carry no cookie and middleware could only pass them through.
+  Sentry tracing is off on edge for this reason
+  (`instrumentation.ts`); errors are still reported.

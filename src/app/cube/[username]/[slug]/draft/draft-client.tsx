@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
 
 import CardArt from "@/components/card-art";
 import { cardThumb } from "@/lib/card-images";
@@ -11,6 +12,7 @@ import {
   validateDraftConfig,
   type DraftConfig,
 } from "@/lib/draft/config";
+import { callAction } from "@/lib/call-action";
 import { aspectRatio } from "@/lib/riftbound";
 
 import {
@@ -20,7 +22,8 @@ import {
   type DraftActionState,
 } from "./actions";
 import DraftSettings, { type PoolCounts } from "@/components/draft-settings";
-import { btn, cardTab } from "@/lib/ui";
+import { KOFI_URL } from "@/lib/support";
+import { btn, cardTab, link } from "@/lib/ui";
 import DeckExport from "./deck-export";
 import CrackAPack from "./crack-a-pack";
 import DraftmancerExport from "./draftmancer-export";
@@ -42,30 +45,17 @@ export interface DraftTile {
  * connection, a sleeping laptop — leaves `isPending` true forever, which
  * disables every card and shows "Bots picking…" with no way back. Draft state
  * is persisted server-side, so the honest recovery is to say so and let the
- * page be reloaded.
- *
- * A `redirect()` inside an action surfaces as a thrown NEXT_REDIRECT, which
- * must be re-thrown or the navigation is swallowed.
+ * page be reloaded. The mechanics, redirects included, are `callAction`'s.
  */
-async function runAction<T extends { error?: string }>(
+function runAction<T extends { error?: string }>(
   call: () => Promise<T>,
   onError: (message: string) => void,
 ): Promise<T | null> {
-  try {
-    const result = await call();
-    if (result?.error) {
-      onError(result.error);
-      return null;
-    }
-    return result;
-  } catch (error) {
-    const digest = (error as { digest?: string })?.digest;
-    if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT")) throw error;
-    onError(
-      "Lost contact with the server. Your draft is saved. Reload the page to pick up where you left off.",
-    );
-    return null;
-  }
+  return callAction(call, onError, {
+    lost: "Lost contact with the server. Your draft is saved. Reload the page to pick up where you left off.",
+    updated:
+      "cubebound.gg was updated while this draft was open. Your draft is saved. Reload the page to pick up where you left off.",
+  });
 }
 
 /**
@@ -192,8 +182,9 @@ export function StartDraft({
               // click dealt a second draft. Opening the new draft by id also
               // beats trusting "latest".
               if (result?.draftId) {
+                // A new id is a new URL, which the push renders fresh; a
+                // refresh on top rendered the page a second time.
                 router.push(`${returnPath}?draft=${result.draftId}`);
-                router.refresh();
               }
             })
           }
@@ -216,9 +207,9 @@ function SignInToDraft() {
   return (
     <p className="text-sm text-muted">
       Solo drafting saves your progress as you go, so it needs an account.{" "}
-      <a href="/login" className="font-medium underline underline-offset-2">
+      <Link href="/login" className="font-medium underline underline-offset-2">
         Sign in
-      </a>{" "}
+      </Link>{" "}
       to draft this cube. You don&rsquo;t need to own it.
     </p>
   );
@@ -297,6 +288,8 @@ function CardButton({
           <CardArt
             src={cardThumb(card.imageThumb)}
             name={card.name}
+            // A pack is one screen of cards you are about to choose between.
+            priority
             className="object-contain"
           />
         </div>
@@ -313,6 +306,51 @@ function CardButton({
       </button>
     </li>
   );
+}
+
+/**
+ * A change to the pool the screen can show before the server confirms it.
+ *
+ * A pick lands in the pool on the click; the next pack still has to come from
+ * the server, because it depends on what the bots took from packs this client
+ * never sees, so the pack itself stays dimmed under "Bots picking…". A board
+ * move is fully known here and shows at once. Either rolls back on its own if
+ * the action is refused or the request is dropped, since an optimistic value
+ * lives only as long as its transition.
+ */
+type PoolEdit =
+  | { kind: "pick"; card: PoolCard }
+  | { kind: "board"; card: PoolCard; board: "main" | "side" };
+
+function applyPoolEdit(pool: PoolCard[], edit: PoolEdit): PoolCard[] {
+  if (edit.kind === "pick") return [...pool, edit.card];
+  return pool.map((card) =>
+    card.round === edit.card.round && card.pickNumber === edit.card.pickNumber
+      ? { ...card, board: edit.board }
+      : card,
+  );
+}
+
+/** The pool with board moves applied on the click, shared by both screens. */
+function useOptimisticPool(
+  pool: PoolCard[],
+  draftId: string,
+  returnPath: string,
+  setError: (message: string | null) => void,
+) {
+  const [shown, addEdit] = useOptimistic(pool, applyPoolEdit);
+  const [, startMove] = useTransition();
+  const move = (card: PoolCard, board: "main" | "side") => {
+    setError(null);
+    startMove(async () => {
+      addEdit({ kind: "board", card, board });
+      await runAction(
+        () => setCardBoardAction(draftId, card.round, card.pickNumber, board, returnPath),
+        setError,
+      );
+    });
+  };
+  return { shown, addEdit, move };
 }
 
 /** Pick screen: the pack on top, the pool laid out as a curve beneath it. */
@@ -337,14 +375,7 @@ export function PickScreen({
 }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-
-  const move = async (card: PoolCard, board: "main" | "side") => {
-    setError(null);
-    await runAction(
-      () => setCardBoardAction(draftId, card.round, card.pickNumber, board, returnPath),
-      setError,
-    );
-  };
+  const { shown, addEdit, move } = useOptimisticPool(pool, draftId, returnPath, setError);
 
   return (
     <div className="space-y-8">
@@ -372,6 +403,12 @@ export function PickScreen({
               onPick={() =>
                 startTransition(async () => {
                   setError(null);
+                  // The champion completes a legend's name only on export,
+                  // and the server's pool replaces this entry a moment later.
+                  addEdit({
+                    kind: "pick",
+                    card: { ...card, champion: null, round, pickNumber, board: "main" },
+                  });
                   await runAction(
                     () => makePickAction(draftId, card.id, returnPath),
                     setError,
@@ -386,7 +423,7 @@ export function PickScreen({
       {/* No export here: mid-draft the pool is a few picks, not a deck, and
           offering to send it to a builder invites confusion about what is
           finished. The end screen has it. */}
-      <PoolPiles cards={pool} onMove={move} />
+      <PoolPiles cards={shown} onMove={move} />
     </div>
   );
 }
@@ -412,23 +449,16 @@ export function EndScreen({
   pool: PoolCard[];
 }) {
   const [error, setError] = useState<string | null>(null);
-
-  const move = async (card: PoolCard, board: "main" | "side") => {
-    setError(null);
-    await runAction(
-      () => setCardBoardAction(draftId, card.round, card.pickNumber, board, returnPath),
-      setError,
-    );
-  };
+  const { shown, move } = useOptimisticPool(pool, draftId, returnPath, setError);
 
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted">
         This draft is saved. Sort your pool between main and sideboard here. It
         keeps, and you can reopen it any time from{" "}
-        <a href="/drafts" className="underline underline-offset-2">
+        <Link href="/drafts" className="underline underline-offset-2">
           your drafts
-        </a>
+        </Link>
         .
       </p>
 
@@ -438,9 +468,22 @@ export function EndScreen({
         </p>
       )}
 
-      <DeckExport pool={pool} />
+      <DeckExport pool={shown} />
 
-      <PoolPiles cards={pool} onMove={move} />
+      {/* The one place the site mentions tips outside the footer and account
+          menu: right after a draft is finished, which is when someone has
+          just got something out of it. One quiet line, below the export rather
+          than above the pool, so it never sits between a drafter and a task. */}
+      <p className="text-sm text-subtle">
+        cubebound.gg is free and run by one fan. If you enjoyed this draft, you
+        can help cover hosting on{" "}
+        <a href={KOFI_URL} target="_blank" rel="noreferrer noopener" className={link}>
+          Ko-fi
+        </a>
+        .
+      </p>
+
+      <PoolPiles cards={shown} onMove={move} />
     </div>
   );
 }

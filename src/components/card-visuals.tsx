@@ -290,14 +290,31 @@ export function CardDetail({
         onClick={(event) => event.stopPropagation()}
         className="flex max-h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto overscroll-contain rounded-xl bg-raised p-5 shadow-2xl md:flex-row"
       >
-        <div className="w-full shrink-0 md:w-80" style={{ aspectRatio: aspectRatio(card.type) }}>
+        <div
+          className="relative w-full shrink-0 md:w-80"
+          style={{ aspectRatio: aspectRatio(card.type) }}
+        >
           {card.imageFull ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={cardFull(card.imageFull) ?? undefined}
-              alt={card.name}
-              className="size-full rounded-lg object-contain"
-            />
+            <>
+              {/* The tile's own rendition first, underneath. The grid has
+                  already loaded it, so the pane has art the instant the box
+                  opens instead of sitting empty until the full image arrives,
+                  which then paints over it at full sharpness. Same URL the
+                  tile asked for (see CardTile), or it would be a fresh fetch. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={cardThumb(card.imageThumb ?? card.imageFull, isLandscape(card.type)) ?? undefined}
+                alt=""
+                aria-hidden
+                className="absolute inset-0 size-full rounded-lg object-contain"
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={cardFull(card.imageFull) ?? undefined}
+                alt={card.name}
+                className="relative size-full rounded-lg object-contain"
+              />
+            </>
           ) : (
             <div className="flex size-full items-center justify-center rounded-lg bg-sunken text-sm text-subtle">
               No image
@@ -328,7 +345,9 @@ export function CardDetail({
               ref={closeRef}
               onClick={onClose}
               aria-label="Close"
-              className="rounded-md px-2 py-1 text-xl leading-none text-subtle hover:bg-hover"
+              // 44px square on a phone, where it is a thumb target; the compact size
+              // from `sm` up, where it is a pointer one.
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-xl leading-none text-subtle hover:bg-hover sm:size-auto sm:px-2 sm:py-1"
             >
               ×
             </button>
@@ -414,6 +433,23 @@ export function CardDetail({
   );
 }
 
+/**
+ * Starts the detail box's full-size art downloading when a tile is about to be
+ * opened. Hover and focus come a few hundred milliseconds before the click, and
+ * the box then finds the image already in the browser cache rather than
+ * painting the small one and waiting. Once per URL per page, and only the
+ * exact URL `CardDetail` asks for, or it would be a second download.
+ */
+const warmed = new Set<string>();
+function warmFullArt(card: BrowseCard): void {
+  const url = cardFull(card.imageFull);
+  if (!url || warmed.has(url)) return;
+  warmed.add(url);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = url;
+}
+
 export function CardTile({
   card,
   onOpen,
@@ -423,9 +459,13 @@ export function CardTile({
   quantity,
   wide = false,
   bare = false,
+  printedShape = false,
+  priority = false,
 }: {
   card: BrowseCard;
   onOpen: () => void;
+  /** On the first screen: load now and first. See `CardArt`'s `priority`. */
+  priority?: boolean;
   /** Rendered under the tile. Must not contain the tile's own button. */
   action?: ReactNode;
   showPrintingCount?: boolean;
@@ -454,13 +494,28 @@ export function CardTile({
    * have not found yet.
    */
   bare?: boolean;
+  /**
+   * Show a landscape card landscape, as printed, instead of turned upright.
+   *
+   * Only for a grid where every tile is landscape (a cube's Battlefields
+   * section), laid out on `landscapeCardGrid`. Turning exists so a mixed grid
+   * keeps one shape; with nothing to line up against, a wall of sideways cards
+   * is just harder to read.
+   */
+  printedShape?: boolean;
 }) {
   const source = card.imageThumb ?? card.imageFull;
-  const thumb = wide ? cardFull(source) : cardThumb(source);
+  const landscape = isLandscape(card.type);
+  // A battlefield's long edge spans 1.4 tile widths whether turned or not, and
+  // the CDN's `w` sizes that edge, so it asks for proportionally more.
+  const thumb = wide ? cardFull(source, landscape) : cardThumb(source, landscape);
+  const asPrinted = printedShape && landscape;
   return (
     <li className="self-start">
       <button
         onClick={onOpen}
+        onPointerEnter={() => warmFullArt(card)}
+        onFocus={() => warmFullArt(card)}
         className="group block w-full text-left"
         aria-label={`View ${card.name}`}
       >
@@ -468,7 +523,8 @@ export function CardTile({
           className={`relative overflow-hidden rounded-lg bg-sunken ring-1 ring-black/5 transition group-hover:ring-2 group-hover:ring-accent-strong/60 group-focus-visible:ring-2 group-focus-visible:ring-accent-strong dark:ring-white/10 ${dimmed ? "opacity-45" : ""}`}
           // Every tile is upright, battlefields turned to fit: a grid of one
           // shape reads as a grid, and a landscape tile left a gap in its row.
-          style={{ aspectRatio: aspectRatio("Unit") }}
+          // The exception is an all-landscape grid, which asks for printedShape.
+          style={{ aspectRatio: aspectRatio(asPrinted ? card.type : "Unit") }}
         >
           {/* Retries a failed fetch before settling on the name: this grid
               shows sixty tiles at once, so a transient CDN blip used to leave
@@ -476,7 +532,8 @@ export function CardTile({
           <CardArt
             src={thumb}
             name={card.name}
-            turned={isLandscape(card.type)}
+            turned={landscape && !asPrinted}
+            priority={priority}
             className="object-cover transition group-hover:scale-[1.02]"
           />
           {/* Printing count is a bare number, not "×N" — that reads as a

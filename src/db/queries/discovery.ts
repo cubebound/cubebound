@@ -3,6 +3,7 @@ import { and, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from "driz
 import * as Sentry from "@sentry/nextjs";
 
 import { db } from "..";
+import { sharedCache } from "../cache";
 import { cards, cubeCards, cubeFollows, cubes, users } from "../schema";
 import { collapseKeyOf, realCard } from "./cards";
 import { cubeCoverImageSql, type CubeVisibility } from "./cubes";
@@ -12,6 +13,7 @@ import {
   STATS_MIN_CARDS,
   summarise,
 } from "@/lib/card-popularity";
+import { memoize } from "@/lib/memo";
 
 /**
  * Finding cubes, and following them.
@@ -331,13 +333,22 @@ const notBasicRune = sql`("cards"."supertype" is distinct from 'Basic')`;
  * the outer query now joins `cube_cards` itself: the subquery's own `from
  * cube_cards` shadows the outer range variable, while `cubes` still correlates
  * outward. Worth knowing before adding a second join here.
+ *
+ * **`keys` is decoded by `.mapWith(cards.tags)`, and must stay that way.** The
+ * driver no longer learns array types (`fetch_types: false`, src/db/index.ts),
+ * so `array_agg` arrives as a literal like `{"ahri, alluring|Unit",…}`.
+ * Borrowing a `text[]` column's decoder parses it either way. Without it nothing
+ * throws: `summarise` iterates the string, counts characters as cards, and
+ * every percentage on the site is quietly wrong. `check:pool` asserts it.
  */
 export async function readCubeCardSets(): Promise<CubeCardSet[]> {
   return db
     .select({
       cubeId: cubes.id,
       ownerId: cubes.ownerId,
-      keys: sql<string[]>`array_agg(distinct ${collapseKeyOf(cards.name, cards.type)})`,
+      keys: sql<string[]>`array_agg(distinct ${collapseKeyOf(cards.name, cards.type)})`.mapWith(
+        cards.tags,
+      ),
     })
     .from(cubes)
     .innerJoin(users, eq(users.id, cubes.ownerId))
@@ -362,64 +373,93 @@ export async function readCubeCardSets(): Promise<CubeCardSet[]> {
  * whole-table read, and nothing on screen is wrong for being an hour behind:
  * a percentage over hundreds of cubes does not visibly move when one card is
  * added. A new card's first appearance shows up within the hour.
+ *
+ * The hour is the **shared** layer's. Each instance then holds the summary for
+ * `POPULARITY_LOCAL_TTL_MS`, so the worst case is the hour plus five minutes,
+ * not two hours. A summary the shared layer hands back already past its hour
+ * is held for `POPULARITY_STALE_RETRY_MS` only (see `popularityMemo`).
  */
 const POPULARITY_TTL_MS = 60 * 60_000;
+const POPULARITY_LOCAL_TTL_MS = 5 * 60_000;
+const POPULARITY_STALE_RETRY_MS = 30_000;
 
-let popularityMemo: { at: number; value: PopularitySnapshot } | null = null;
-let popularityInFlight: Promise<PopularitySnapshot> | null = null;
+/**
+ * The raw sets, shared across instances (`sharedCache`, src/db/cache.ts).
+ *
+ * This read was a fifth of the project's Supabase egress while it was only
+ * memoised in-process: up to a megabyte, paid by every cold instance. The raw
+ * sets are cached rather than the summary because the summary holds Maps,
+ * which JSON does not keep, and pairings need each cube's whole set.
+ *
+ * It holds private cubes' card lists. That is server-side storage, never sent
+ * to a client, the same as the in-process snapshot always was.
+ *
+ * Errors are reported here because Next swallows a failed background refresh.
+ *
+ * The log line runs only on a real database read, so Vercel's runtime logs
+ * count them, with the path and time that triggered each (monitoring.md).
+ */
+const readSharedCardSets = sharedCache(
+  async () => {
+    try {
+      console.info("card popularity: reading every cube's card set from the database");
+      return { readAt: Date.now(), sets: await readCubeCardSets() };
+    } catch (error) {
+      Sentry.captureException(error);
+      throw error;
+    }
+  },
+  ["card-popularity", "v1"],
+  { revalidate: POPULARITY_TTL_MS / 1000, tags: ["card-popularity"], warnAboveBytes: 1_500_000 },
+);
 
 /**
  * How often every card is cubed, memoised, with concurrent callers sharing one
  * read.
  *
- * **The in-flight promise is not an optimisation, it is the whole point.** A
- * TTL alone only deduplicates calls that arrive after the first has *finished*.
- * The path that matters is the editor's browse tab, where a reader adds cards
- * one after another and each render asks again — the same burst of concurrent
- * reads against a pool of six that took the site down in August, and this one
- * scans every cube in the database rather than a page of sixty. Without the
- * coalescing, a cold instance under that burst fires the whole-table read once
- * per request in flight.
+ * **The in-flight sharing is not an optimisation, it is the whole point**, and
+ * `memoize` provides it. The path that matters is the editor's browse tab,
+ * where a reader adds cards one after another and each render asks again: the
+ * same burst of concurrent reads against a pool of six that took the site down
+ * in August, and this one scans every cube in the database rather than a page
+ * of sixty. `check:pool` asserts six concurrent cold callers get one object.
  *
- * It **throws** only when there is no earlier snapshot to fall back on; a failed
- * refresh keeps serving the last good one. It never returns an empty snapshot,
- * matching
- * `getFilterOptions`: a silent zero here would render "In 0% of cubes" under
- * every card, which is a wrong statement rather than a missing one. Callers
- * that would rather degrade than fail — `sitemap.ts` — catch it themselves.
+ * It **throws** only when there is no earlier snapshot to fall back on. A failed
+ * refresh keeps serving the last good one: numbers an hour or two old are still
+ * true statements, whereas throwing would take every card page to an error and
+ * the popularity line off every other page. It never returns an empty snapshot,
+ * matching `getFilterOptions`: a silent zero here would render "In 0% of cubes"
+ * under every card, which is a wrong statement rather than a missing one.
+ * Callers that would rather degrade than fail (`sitemap.ts`) catch it themselves.
  *
- * The snapshot is shared between requests, so **nothing may mutate it**.
+ * In front of the shared layer, which does not share an in-flight read. A
+ * value the shared cache hands back already older than its hour (it serves
+ * stale while it refreshes, so after a quiet spell that can be days) is kept
+ * for thirty seconds, not five minutes, so the refresh is picked up promptly.
+ * It used to be not kept at all, which sent every request back to the shared
+ * layer, and each of those started its own database read until the refresh
+ * landed: the read ran about 85 times a day in production, not 24.
  */
-export async function getCardPopularity(): Promise<PopularitySnapshot> {
-  if (popularityMemo && Date.now() - popularityMemo.at < POPULARITY_TTL_MS) {
-    return popularityMemo.value;
-  }
-  if (popularityInFlight) return popularityInFlight;
+const popularityMemo = memoize(
+  POPULARITY_LOCAL_TTL_MS,
+  async () => {
+    const { readAt, sets } = await readSharedCardSets();
+    return { readAt, snapshot: summarise(sets) };
+  },
+  {
+    ttlFor: (value) =>
+      Date.now() - value.readAt < POPULARITY_TTL_MS
+        ? POPULARITY_LOCAL_TTL_MS
+        : POPULARITY_STALE_RETRY_MS,
+    onStaleError: (error) => {
+      Sentry.captureException(error);
+      console.error("card popularity refresh failed; serving the previous snapshot", error);
+    },
+  },
+);
 
-  popularityInFlight = (async () => {
-    try {
-      const value = summarise(await readCubeCardSets());
-      popularityMemo = { at: Date.now(), value };
-      return value;
-    } catch (error) {
-      // A failed *refresh* keeps serving the last good snapshot: numbers an
-      // hour or two old are still true statements, whereas throwing would take
-      // every card page to an error and the popularity line off every other
-      // page. It is reported, and the memo keeps its old time so the next
-      // request tries again. Only a read with nothing to fall back on throws.
-      if (popularityMemo) {
-        Sentry.captureException(error);
-        console.error("card popularity refresh failed; serving the previous snapshot", error);
-        return popularityMemo.value;
-      }
-      throw error;
-    } finally {
-      // Cleared on failure too, so one bad read does not wedge every later
-      // caller onto a rejected promise for the rest of the instance's life.
-      popularityInFlight = null;
-    }
-  })();
-  return popularityInFlight;
+export async function getCardPopularity(): Promise<PopularitySnapshot> {
+  return (await popularityMemo.get()).snapshot;
 }
 
 /**
@@ -431,8 +471,7 @@ export async function getCardPopularity(): Promise<PopularitySnapshot> {
  * one would mean deciding what does.
  */
 export function resetCardPopularityMemo(): void {
-  popularityMemo = null;
-  popularityInFlight = null;
+  popularityMemo.reset();
 }
 
 export async function countCubes(options: CubeSearchOptions = {}): Promise<number> {

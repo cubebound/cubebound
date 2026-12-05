@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { getRepresentativeCardsByKeys } from "@/db/queries/cards";
+import { getRepresentativeCards } from "@/db/queries/cards";
 import { collapseIdentityKey } from "@/lib/card-ids";
 import {
   cardPageName,
@@ -14,7 +14,7 @@ import {
   sharePercent,
   STATS_MIN_CARDS,
 } from "@/lib/card-popularity";
-import { loadCardIdentities, loadCardPopularity } from "@/lib/cube-request";
+import { loadCardIdentities, loadCardPopularity, loadViewer } from "@/lib/cube-request";
 import { metaDescription } from "@/lib/meta";
 import { link as linkClass, panelEmpty } from "@/lib/ui";
 
@@ -54,10 +54,13 @@ export async function generateMetadata({
 export default async function CardPage({ params }: PageProps<"/cards/[type]/[slug]">) {
   const { type, slug } = await params;
   // Both loaders are `cache()`d and the layout above has already awaited them,
-  // so this is free rather than a second read.
-  const [identities, snapshot] = await Promise.all([
+  // so this is free rather than a second read. The viewer is free for the same
+  // reason (the nav asked already) and tells the detail box whether to reserve
+  // the Add control's space.
+  const [identities, snapshot, viewer] = await Promise.all([
     loadCardIdentities(),
     loadCardPopularity(),
+    loadViewer(),
   ]);
 
   const card = findCardByPath(identities, `/cards/${type}/${slug}`);
@@ -73,8 +76,9 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
   const rows = commonlyCubedWith(snapshot, key);
 
   // The twenty-five rows actually rendered, as full cards: each opens the
-  // detail box, which needs everything the browser's does.
-  const paired = await getRepresentativeCardsByKeys(rows.map((row) => row.key));
+  // detail box, which needs everything the browser's does. From the shared
+  // card pool, not a query: this page is rendered thousands of times a day.
+  const paired = await getRepresentativeCards(rows.map((row) => row.key));
   const byKey = new Map(paired.map((entry) => [collapseIdentityKey(entry), entry]));
   // A key with no printing behind it would mean the snapshot and the card pool
   // disagree, which `check:printings` exists to prevent. Dropping the row is
@@ -112,7 +116,12 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
           Nothing shows up alongside {name} often enough to list yet.
         </p>
       ) : (
-        <PairingTable rows={table} subjectName={name} popularity={popularity} />
+        <PairingTable
+          rows={table}
+          subjectName={name}
+          popularity={popularity}
+          signedIn={Boolean(viewer?.profile)}
+        />
       )}
 
       <p className="mt-6 text-xs text-subtle">

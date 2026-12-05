@@ -17,6 +17,7 @@ import {
 import * as Sentry from "@sentry/nextjs";
 
 import { db } from "..";
+import { sharedCache } from "../cache";
 import { cards } from "../schema";
 import {
   CARD_TYPE_ORDER,
@@ -32,7 +33,13 @@ import {
   REGIONS,
   sortByCanonical,
 } from "@/lib/riftbound";
-import { TOKEN_ID_PATTERN } from "@/lib/card-ids";
+import {
+  RETIRED_SETS,
+  TOKEN_ID_PATTERN,
+  collapseIdentityKey,
+  isOfferedCard,
+} from "@/lib/card-ids";
+import { memoize, type Memo } from "@/lib/memo";
 
 export const PAGE_SIZE = 60;
 
@@ -177,8 +184,9 @@ function energyCondition(bucket: string): SQL | undefined {
 }
 
 function buildWhere(filters: CardFilters): SQL | undefined {
-  // Tokens are not cards, so no view of the pool shows one.
-  const clauses: SQL[] = [realCard];
+  // Neither tokens (not cards) nor retired promo printings (not offered) show
+  // in any view of the pool; see `offeredCard`.
+  const clauses: SQL[] = [offeredCard];
   const term = filters.q?.trim();
   if (term) {
     const pattern = `%${escapeLike(term)}%`;
@@ -241,16 +249,16 @@ type CardSearchResult = {
  * What "the same card" means when printings are collapsed, as SQL.
  *
  * `cards.base_id` is the stored answer, and it is right for every card whose
- * printings share a name. It is wrong for 31 of them, because the source puts
- * the *treatment* in the name — "Nine-Tailed Fox (Metal)", "Ahri, Alluring
- * (Launch Exclusive)", "Dark Child (Starter)". Identity in `assignBaseIds` is
+ * printings share a name. It is wrong for the ones whose source puts the
+ * *treatment* in the name — "Nine-Tailed Fox (Metal)", "Ahri, Alluring
+ * (Launch Exclusive)". Identity in `assignBaseIds` is
  * (name, type), so those names never match the plain card and each promo
  * became its own canonical printing, showing up as a second entry in a
  * collapsed browser that had promised one row per card.
  *
  * Stripping the suffix here rather than rewriting `base_id` keeps the fix to
  * the two queries that collapse printings — no migration, and nothing stored
- * changes. See the limits recorded on `printingCount` below.
+ * changes. The printing badge still counts by `base_id`; see `printingCountByBase`.
  *
  * **Only a trailing parenthetical**, which is why this cannot be a plain
  * `like '%(%'`: `Recruit (271) // Buff` and `Sprite (274) // Buff` are four
@@ -295,14 +303,41 @@ export const tokenCard = sql`("cards"."supertype" is not distinct from 'Token' o
 export const realCard = sql`(not ${tokenCard})`;
 
 /**
+ * A printing from a retired promo set (OPP, PR, JDG): a real card the site no
+ * longer hands out. Binds `RETIRED_SETS` from src/lib/card-ids.ts, whose
+ * `isRetiredPrinting` it mirrors; why they are kept at all is there. Qualified
+ * by hand like `tokenCard`, so the same scoping rule applies.
+ */
+export const retiredPrinting = retiredSetCode(sql`"cards"."set_code"`);
+
+/** The same rule over any set-code column, for a query that aliases `cards`. */
+export function retiredSetCode(setCode: SQLWrapper): SQL {
+  return sql`(${setCode} in (${sql.join(
+    RETIRED_SETS.map((set) => sql`${set}`),
+    sql`, `,
+  )}))`;
+}
+
+/**
+ * Every row the site offers: a card, and not a retired printing. What every
+ * view of the pool filters on (browser, both searches, the filter lists, the
+ * import catalog, starter lists, card pages). `realCard` alone is still right
+ * where a retired printing must count as its card: cloning a cube copies what
+ * it holds, and popularity counts a pick by the card it is.
+ */
+export const offeredCard = sql`(${realCard} and not ${retiredPrinting})`;
+
+/**
  * Which printing represents a collapsed group — the `DISTINCT ON` tie-break.
  *
  * The same sequence `comparePrintings` applies in src/lib/card-ids.ts, plus a
- * new first rule: a plainly-named printing beats a treatment-named one. That
- * rule is load-bearing rather than cosmetic. Four starter legends — Dark
- * Child, Wuju Bladesman, Might of Demacia, Lady of Luminosity — exist only as
- * an OGS "(Starter)" printing and an OPP plain one, and OGS sorts first, so
- * without it the collapsed row would be titled "Dark Child (Starter)".
+ * new first rule: a plainly-named printing beats a treatment-named one. It was
+ * load-bearing while the promo sets were offered (a dozen SFD legends had an
+ * OPP "(Metal)" promo, OPP sorts before SFD, and the collapsed row read
+ * "Battle Mistress (Metal)"). Every query using this now filters on
+ * `offeredCard`, so no live group has a treatment-named member; the rule stays
+ * as the defence if a source starts spelling one again. The retired-last rule
+ * of `comparePrintings` is not repeated here for the same reason.
  */
 const canonicalFirst = [
   sql`(${cards.name} ~ '\\([^()]*\\)\\s*$')`, // plain name before a treatment name
@@ -314,11 +349,24 @@ const canonicalFirst = [
 ];
 
 /**
+ * How many printings of each card the query matched, so a tile can say "2
+ * printings". Aliased so it can be read back out of a `DISTINCT ON` subquery.
+ *
+ * **Partitioned by `base_id`, not by `collapseKey`.** The badge has to agree
+ * with what the printing picker will offer, and the picker reads `base_id`
+ * (`getPrintings`). Counting the collapsed group would promise a printing the
+ * picker then could not list.
+ */
+const printingCountByBase = sql<number>`count(*) over (partition by ${cards.baseId})::int`.as(
+  "printing_count",
+);
+
+/**
  * The unfiltered first page, memoised.
  *
  * `/cards` with nothing set is the same 60 rows for every visitor and is the
  * page people land on, so it was the most repeated query on the site — and it
- * counts across all 1,288 rows before returning any of them. The cache is
+ * counts across the whole pool before returning any of them. The cache is
  * deliberately **only** the unfiltered first page, in the two orders a page
  * can open in: printed order (the editor's browse view) and most played (what
  * `/cards` opens on, see `DEFAULT_CARD_SORT`). Four entries at most, and no
@@ -333,10 +381,10 @@ const canonicalFirst = [
  * Same TTL and same reasoning as the filter options: this describes the card
  * pool, which changes only when `sync-cards` runs.
  *
- * The cached object is shared between requests, so **nothing may mutate it**.
- * Callers render it and nothing more; if that ever changes, copy on read.
+ * One `memoize` per opening view, made on first use (see src/lib/memo.ts for
+ * the sharing and mutation rules).
  */
-const defaultBrowseMemo = new Map<string, { at: number; value: CardSearchResult }>();
+const defaultBrowseMemos = new Map<string, Memo<CardSearchResult>>();
 
 /** True when the filters are a bare opening view: no filter or page, and either
  *  no sort or the one `/cards` opens on. */
@@ -357,11 +405,15 @@ function isDefaultBrowse(filters: CardFilters): boolean {
 export async function searchCards(filters: CardFilters): Promise<CardSearchResult> {
   if (isDefaultBrowse(filters)) {
     const key = `${filters.sort ?? "set"}:${filters.allPrintings ? "all" : "grouped"}`;
-    const hit = defaultBrowseMemo.get(key);
-    if (hit && Date.now() - hit.at < CARD_POOL_TTL_MS) return hit.value;
-    const value = await runSearchCards(filters);
-    defaultBrowseMemo.set(key, { at: Date.now(), value });
-    return value;
+    let memo = defaultBrowseMemos.get(key);
+    if (!memo) {
+      // Only what the key distinguishes, so the memo never reads with a stray
+      // field from whichever request happened to create it.
+      const opening: CardFilters = { sort: filters.sort, allPrintings: filters.allPrintings };
+      memo = memoize(CARD_POOL_TTL_MS, () => runSearchCards(opening));
+      defaultBrowseMemos.set(key, memo);
+    }
+    return memo.get();
   }
   return runSearchCards(filters);
 }
@@ -385,19 +437,6 @@ async function runSearchCards(filters: CardFilters): Promise<CardSearchResult> {
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(Math.max(1, filters.page ?? 1), pageCount);
   const offset = (page - 1) * PAGE_SIZE;
-
-  // Printings matching the current filters, so a tile can say "2 printings".
-  // Needs an explicit alias to be referenced back out of the subquery below.
-  //
-  // **Partitioned by `base_id`, not by `collapseKey`.** The badge has to agree
-  // with what the printing picker will offer, and the picker reads `base_id`
-  // (`getPrintings`). Counting the collapsed group would promise a printing
-  // the picker then could not list. So for those 31 cards the badge undercounts
-  // by one, and the treatment printing stays reachable through "All printings"
-  // — the honest reading of a `base_id` this query no longer groups by.
-  const printingCount = sql<number>`count(*) over (partition by ${cards.baseId})::int`.as(
-    "printing_count",
-  );
 
   const sort = filters.sort ?? "set";
 
@@ -494,7 +533,7 @@ async function runSearchCards(filters: CardFilters): Promise<CardSearchResult> {
 
   if (!grouped) {
     const rows = await db
-      .select({ ...browseColumns, printingCount })
+      .select({ ...browseColumns, printingCount: printingCountByBase })
       .from(cards)
       .where(where)
       .orderBy(...orderFor(cards))
@@ -508,7 +547,7 @@ async function runSearchCards(filters: CardFilters): Promise<CardSearchResult> {
   // printing stands for the group. It never needs the group's base printing to
   // have survived the filter — "Fury commons" collapses whatever it matched.
   const representative = db
-    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount })
+    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount: printingCountByBase })
     .from(cards)
     .where(where)
     .orderBy(collapseKey, ...canonicalFirst)
@@ -553,19 +592,17 @@ export async function quickSearchCards(
       then ${cards.champion} || ', ' || ${cards.name}
       else ${cards.name}
     end)`;
-  // Tokens are not cards, and this is how the editor adds one.
-  const matches = and(or(ilike(cards.name, pattern), ilike(fullName, pattern)), realCard);
+  // This is how the editor adds a card, so it offers what `offeredCard`
+  // allows: no tokens, no retired promo printings.
+  const matches = and(or(ilike(cards.name, pattern), ilike(fullName, pattern)), offeredCard);
 
-  const printingCount = sql<number>`count(*) over (partition by ${cards.baseId})::int`.as(
-    "printing_count",
-  );
 
   // "Specify versions" in the edit panel: on, every printing is its own
   // suggestion and the reader picks the art directly; off, one entry per card,
   // which is the `collapseKey` grouping the browse grid uses by the same rule.
   if (allPrintings) {
     return db
-      .select({ ...browseColumns, printingCount })
+      .select({ ...browseColumns, printingCount: printingCountByBase })
       .from(cards)
       .where(matches)
       .orderBy(sql`(${fullName} ilike ${prefix}) desc`, cards.name, cards.id)
@@ -573,7 +610,7 @@ export async function quickSearchCards(
   }
 
   const grouped = db
-    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount })
+    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount: printingCountByBase })
     .from(cards)
     .where(matches)
     .orderBy(collapseKey, ...canonicalFirst)
@@ -587,7 +624,9 @@ export async function quickSearchCards(
 }
 
 /**
- * Every printing of each of the given cards, base printing first.
+ * Every offered printing of each of the given cards, base printing first.
+ * Retired promo printings are left out: this is the list the picker offers to
+ * switch *to*, and a printing the site no longer hands out is not a choice.
  *
  * Two columns only — see `CardPrinting`. Ordering by columns it does not select
  * is fine; the database sorts on what it reads, not on what it returns.
@@ -597,7 +636,7 @@ export async function getPrintingsForBases(baseIds: string[]): Promise<CardPrint
   return db
     .select({ id: cards.id, baseId: cards.baseId })
     .from(cards)
-    .where(inArray(cards.baseId, baseIds))
+    .where(and(inArray(cards.baseId, baseIds), sql`not ${retiredPrinting}`))
     .orderBy(cards.baseId, sql`(${cards.id} = ${cards.baseId}) desc`, cards.id);
 }
 
@@ -618,21 +657,11 @@ export async function getCardById(id: string): Promise<BrowseCard | null> {
  * measured in months, not requests. Six queries were being fired on every
  * `/cards` load and on every re-render of the editor's browse tab, which is
  * the tab you sit in while adding cards one after another. That burst is what
- * exhausted the connection pool in production.
- *
- * Deliberately an in-process memo rather than a framework cache: it needs no
- * revalidation story, cannot be wrong for longer than the TTL, and a cold
- * instance simply reads once. A new set appears within five minutes of the
- * sync without anyone doing anything.
+ * exhausted the connection pool in production. A new set appears within five
+ * minutes of the sync without anyone doing anything.
  */
 const CARD_POOL_TTL_MS = 5 * 60_000;
-let filterOptionsMemo: { at: number; value: FilterOptions } | null = null;
 
-/**
- * Distinct filter values straight from the card pool, so a newly synced set
- * shows up without a code change. Ordered by the game's canonical sequences
- * rather than alphabetically.
- */
 /**
  * Whether a read looks like filter options rather than something else.
  *
@@ -653,17 +682,18 @@ function looksLikeFilterOptions(options: FilterOptions): boolean {
   return !names.some((name) => /^\d+$/.test(String(name)));
 }
 
-export async function getFilterOptions(): Promise<FilterOptions> {
-  const now = Date.now();
-  if (filterOptionsMemo && now - filterOptionsMemo.at < CARD_POOL_TTL_MS) {
-    return filterOptionsMemo.value;
-  }
-  const value = await readFilterOptions();
-
-  // Served anyway — a slightly wrong filter list beats a 500 on the card
-  // browser — but never cached, so the next request corrects itself, and
-  // reported so the next occurrence is a trace rather than a rumour.
-  if (!looksLikeFilterOptions(value)) {
+/**
+ * Distinct filter values straight from the card pool, so a newly synced set
+ * shows up without a code change. Ordered by the game's canonical sequences
+ * rather than alphabetically.
+ *
+ * An implausible read is served anyway — a slightly wrong filter list beats a
+ * 500 on the card browser — but never cached, so the next request corrects
+ * itself, and reported so the next occurrence is a trace rather than a rumour.
+ */
+const filterOptionsMemo = memoize(CARD_POOL_TTL_MS, readFilterOptions, {
+  cacheIf: (value) => {
+    if (looksLikeFilterOptions(value)) return true;
     Sentry.captureMessage("getFilterOptions returned implausible values", {
       level: "error",
       extra: {
@@ -673,11 +703,12 @@ export async function getFilterOptions(): Promise<FilterOptions> {
         rarities: value.rarities,
       },
     });
-    return value;
-  }
+    return false;
+  },
+});
 
-  filterOptionsMemo = { at: now, value };
-  return value;
+export function getFilterOptions(): Promise<FilterOptions> {
+  return filterOptionsMemo.get();
 }
 
 /**
@@ -703,7 +734,11 @@ async function readFilterOptions(): Promise<FilterOptions> {
   //  - the set's printed name comes from the stored raw payload rather than a
   //    lookup table, so a newly synced set names itself. `min()` because the
   //    grouping needs an aggregate; every set has exactly one label, and the
-  //    code stands in for a row whose payload has none.
+  //    code stands in for a row whose payload has none. Riot's gallery nests it
+  //    at `set.value.label`; its `set.label` is the field's caption, "Card
+  //    Set", and reading that labelled every set "Card Set". Only the retired
+  //    promo rows still carry Riftcodex's shape, and `offeredCard` leaves them
+  //    out (checked against production, 23 October 2026).
   //  - every branch leaves tokens out, so no filter offers a value only a
   //    token carries. Filtered per branch rather than in a CTE to keep the
   //    statement's shape; it is still one statement.
@@ -720,25 +755,25 @@ async function readFilterOptions(): Promise<FilterOptions> {
   }>(sql`
     select 'set'::text as kind,
            ${cards.setCode} as value,
-           min(${cards.data}->'card'->'set'->>'label') as label
+           min(${cards.data}->'card'->'set'->'value'->>'label') as label
       from ${cards}
-     where ${realCard}
+     where ${offeredCard}
      group by ${cards.setCode}
     union all
     select distinct 'domain'::text, d, null::text
       from ${cards}, unnest(${cards.domains}) as d
-     where ${realCard}
+     where ${offeredCard}
     union all
-    select distinct 'type'::text, ${cards.type}, null::text from ${cards} where ${realCard}
+    select distinct 'type'::text, ${cards.type}, null::text from ${cards} where ${offeredCard}
     union all
-    select distinct 'rarity'::text, ${cards.rarity}, null::text from ${cards} where ${realCard}
+    select distinct 'rarity'::text, ${cards.rarity}, null::text from ${cards} where ${offeredCard}
     union all
     select distinct 'trait'::text, t,
            (case when exists (
               select 1 from ${cards} champ where champ.champion = t
             ) then 'champion' end)::text
       from ${cards}, unnest(${cards.tags}) as t
-     where ${realCard}
+     where ${offeredCard}
   `);
 
   const sets: SetOption[] = [];
@@ -773,10 +808,9 @@ async function readFilterOptions(): Promise<FilterOptions> {
   const regions = new Set<string>(REGIONS);
 
   return {
-    // By printed name, not by code. The codes interleave the promo sets through
-    // the real ones (JDG, OGN, OGS, OPP, PR…), which reads as no order at all;
-    // by name the main sets and the "Riftbound … Promotional" ones fall into
-    // their own runs.
+    // By printed name, not by code: codes read as no order at all, and a
+    // set's name is what anyone looks for. (The promo sets that used to
+    // interleave through them are no longer offered.)
     sets: sets.sort((a, b) => a.label.localeCompare(b.label)),
     domains: sortByCanonical(domains, [...DOMAINS, COLORLESS]),
     types: sortByCanonical(types, CARD_TYPES),
@@ -811,7 +845,7 @@ export async function getImportCatalog(): Promise<
       champion: cards.champion,
     })
     .from(cards)
-    .where(and(eq(cards.id, cards.baseId), realCard))
+    .where(and(eq(cards.id, cards.baseId), offeredCard))
     .orderBy(cards.name);
 }
 
@@ -819,7 +853,14 @@ export async function getImportCatalog(): Promise<
 export async function getCardsByIds(
   ids: string[],
 ): Promise<
-  { id: string; name: string; type: string; supertype: string | null; baseId: string }[]
+  {
+    id: string;
+    name: string;
+    type: string;
+    supertype: string | null;
+    setCode: string;
+    baseId: string;
+  }[]
 > {
   if (ids.length === 0) return [];
   return db
@@ -828,13 +869,16 @@ export async function getCardsByIds(
     // switch if both sides share a base, which is the same rule
     // `swapPrintingAction` applies one edit at a time.
     // `supertype` rides along for the same reason: the add paths refuse a
-    // token (`isTokenCard`) without reading the rows again. Deliberately not
-    // filtered here, so a token already in a cube can still be removed.
+    // token (`isTokenCard`) without reading the rows again, and `setCode` so
+    // they refuse a retired promo printing (`isRetiredPrinting`) the same way.
+    // Deliberately not filtered here, so either one already in a cube can
+    // still be removed.
     .select({
       id: cards.id,
       name: cards.name,
       type: cards.type,
       supertype: cards.supertype,
+      setCode: cards.setCode,
       baseId: cards.baseId,
     })
     .from(cards)
@@ -842,11 +886,11 @@ export async function getCardsByIds(
 }
 
 /**
- * Rows that are not cards to start a cube with: tokens, the basic runes, and
- * the special-slot reprints.
+ * Rows that are not cards to start a cube with: tokens, retired promo
+ * printings, the basic runes, and the special-slot reprints.
  *
- * - **Tokens** by the shared rule, `realCard`, which needs both its halves; see
- *   `tokenCard`.
+ * - **Tokens and retired promos** by the shared rule, `offeredCard`; tokens
+ *   need both halves of `tokenCard`.
  * - **Basic runes** (`supertype = 'Basic'`) are resources, not picks.
  * - **The id shape** catches what is left: `VEN-R01` to `R06` (basic runes
  *   again) and `VEN-SP1` to `SP6` (champion reprints in a special slot, whose
@@ -858,7 +902,7 @@ export async function getCardsByIds(
  * Outer columns are qualified by hand; see database.md.
  */
 const startingCard = sql`(
-  ${realCard}
+  ${offeredCard}
   and "cards"."supertype" is distinct from 'Basic'
   and "cards"."id" ~ '^[A-Z]+-[0-9]+[a-z]?(-[a-z]+)?$'
 )`;
@@ -889,7 +933,7 @@ function starterFilter(setCode?: string) {
  * One of each card from a set, for the new-cube screen's set starting point.
  *
  * Collapsed by the browser's own rule (`collapseKey`, `canonicalFirst`), so a
- * promo treatment spelled into the name ("(Metal)", "(Starter)") and an alt art
+ * promo treatment spelled into the name ("(Metal)", "(GG EZ)") and an alt art
  * are one card, represented by its plainest printing. That makes this the third
  * query that collapses printings, deliberately; see printings.md. Only `id` and
  * `type` come back, because the caller files each card by type and nothing
@@ -906,6 +950,17 @@ export async function getSetStarterCards(
     .orderBy(collapseKey, ...canonicalFirst);
 }
 
+/** A card as its page URL and title need it. */
+export interface CardIdentity {
+  /** The collapsed identity key, which is what the popularity snapshot uses. */
+  key: string;
+  /** The representative printing, for `popularityForCards` and for art. */
+  id: string;
+  name: string;
+  type: string;
+  champion: string | null;
+}
+
 /**
  * One row per card, with just enough to build its page URL and title.
  *
@@ -918,41 +973,177 @@ export async function getSetStarterCards(
  * Collapsed by the same rule as the browser, so a treatment printing does not
  * get a second identity, and the representative is the plainest printing — the
  * name on the page is "Nine-Tailed Fox", never "Nine-Tailed Fox (Metal)". This
- * and `getRepresentativeCardsByKeys` below are the fifth and sixth queries
+ * and `readRepresentativeCardsByKeys` below are the fifth and sixth queries
  * collapsing printings; see printings.md.
  */
-export interface CardIdentity {
-  /** The collapsed identity key, which is what the popularity snapshot uses. */
-  key: string;
-  /** The representative printing, for `popularityForCards` and for art. */
-  id: string;
-  name: string;
-  type: string;
-  champion: string | null;
+const identitiesMemo = memoize(
+  CARD_POOL_TTL_MS,
+  // Shared across instances for Supabase egress (see `getCardPool`). An hour,
+  // not the pool's six: a card synced in has no page until this refreshes, and
+  // a crawler that meets the 404 meanwhile is told the card does not exist.
+  sharedCache(
+    async (): Promise<CardIdentity[]> =>
+      db
+        .selectDistinctOn([collapseKey], {
+          key: sql<string>`${collapseKey}`.as("collapse_key"),
+          id: cards.id,
+          name: cards.name,
+          type: cards.type,
+          champion: cards.champion,
+        })
+        .from(cards)
+        .where(offeredCard)
+        .orderBy(collapseKey, ...canonicalFirst),
+    ["card-identities", "v1"],
+    { revalidate: 60 * 60, tags: ["card-pool"] },
+  ),
+);
+
+export function getCardIdentities(): Promise<CardIdentity[]> {
+  return identitiesMemo.get();
 }
 
-let identitiesMemo: { at: number; value: CardIdentity[] } | null = null;
+/**
+ * Every card row, indexed, for hydrating a cube's card list and a card page's
+ * pairing rows. See `getCardPool`. Shared between requests: never mutate.
+ */
+export interface CardPool {
+  byId: ReadonlyMap<string, BrowseCard>;
+  /** Position in the pool's order, which is the order a cube's cards come in. */
+  order: ReadonlyMap<string, number>;
+  /**
+   * The representative printing of each offered card, by collapse key: the
+   * row `readRepresentativeCardsByKeys` would pick. See `pickRepresentatives`.
+   */
+  representativeByKey: ReadonlyMap<string, BrowseCard>;
+}
 
-export async function getCardIdentities(): Promise<CardIdentity[]> {
-  const now = Date.now();
-  if (identitiesMemo && now - identitiesMemo.at < CARD_POOL_TTL_MS) {
-    return identitiesMemo.value;
-  }
-
+/**
+ * Every card row, whatever its status, with `printingCount` worked out.
+ *
+ * **This is what a cube page reads its card details from**, instead of joining
+ * `cards` per request. That join was the largest line in the project's
+ * Supabase egress, about half of it: every view of a 400-card cube shipped
+ * 400 full rows of rules text and image URLs from the database, when the
+ * card pool changes only when `sync-cards` runs. Now a cube page queries
+ * `cube_cards` alone and looks the rest up here.
+ *
+ * - **Unfiltered on purpose.** It backs a by-id read, and a token or retired
+ *   promo already sitting in a cube must still be drawn (card-browser.md).
+ * - `printingCount` counts offered printings only, matching what the picker
+ *   lists (`getPrintings`): a badge counting a retired promo would promise a
+ *   printing nobody can pick. It binds `retiredSetCode` like everything else.
+ * - Ordered by set and collector number, which is the order `getCubeCards`
+ *   has always returned. Callers sort by `order`, never by comparing strings
+ *   in JS, whose collation is not Postgres's.
+ * - **Shared across instances for six hours** (`sharedCache`), then memoised
+ *   in-process on the card-pool TTL. A production sync reaches cube pages
+ *   within that, and a card synced in since is read directly by
+ *   `getCubeCards`, so it never goes missing. About 1.2 MB as JSON against
+ *   the cache's 2 MB limit; `warnAboveBytes` reports before a few more sets
+ *   tip it over, at which point it would stop being cached, silently.
+ */
+async function readCardPool(): Promise<BrowseCard[]> {
   const rows = await db
-    .selectDistinctOn([collapseKey], {
-      key: sql<string>`${collapseKey}`.as("collapse_key"),
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      champion: cards.champion,
+    .select({
+      ...browseColumns,
+      printingCount: sql<number>`(count(*) filter (where not ${retiredSetCode(cards.setCode)})
+        over (partition by ${cards.baseId}))::int`,
     })
     .from(cards)
-    .where(realCard)
-    .orderBy(collapseKey, ...canonicalFirst);
+    .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
+  return rows as BrowseCard[];
+}
 
-  identitiesMemo = { at: Date.now(), value: rows };
-  return rows;
+const readSharedCardPool = sharedCache(
+  readCardPool,
+  // The cache can outlive a deploy; a change to the columns must not be
+  // served rows of the old shape.
+  ["card-pool", Object.keys(browseColumns).join(","), "v1"],
+  { revalidate: 6 * 60 * 60, tags: ["card-pool"], warnAboveBytes: 1_500_000 },
+);
+
+/** Mirrors the first term of `canonicalFirst`: a name ending in a treatment. */
+const TREATMENT_SUFFIX = /\([^()]*\)\s*$/;
+
+/**
+ * `distinct on (collapseKey) … where offeredCard order by canonicalFirst`,
+ * over the pool in JS. The pool arrives sorted by `canonicalFirst`'s last four
+ * terms in Postgres's own collation, so a row replaces the kept one only when
+ * it ranks strictly better on the first two; ties go to the earlier row, as
+ * `distinct on` gives them. No strings are compared here, which is what keeps
+ * it from drifting from the SQL (`check:pool` asserts the two agree).
+ */
+function pickRepresentatives(rows: readonly BrowseCard[]): Map<string, BrowseCard> {
+  const best = new Map<string, { row: BrowseCard; rank: number }>();
+  for (const row of rows) {
+    if (!isOfferedCard(row)) continue;
+    const rank = (TREATMENT_SUFFIX.test(row.name) ? 2 : 0) + (row.rarity === "Showcase" ? 1 : 0);
+    const key = collapseIdentityKey(row);
+    const kept = best.get(key);
+    if (!kept || rank < kept.rank) best.set(key, { row, rank });
+  }
+  return new Map([...best].map(([key, { row }]) => [key, row]));
+}
+
+const cardPoolMemo = memoize(CARD_POOL_TTL_MS, async (): Promise<CardPool> => {
+  const rows = await readSharedCardPool();
+  return {
+    byId: new Map(rows.map((row) => [row.id, row])),
+    order: new Map(rows.map((row, index) => [row.id, index])),
+    representativeByKey: pickRepresentatives(rows),
+  };
+});
+
+export function getCardPool(): Promise<CardPool> {
+  return cardPoolMemo.get();
+}
+
+/**
+ * The representative printing of each of the given cards, in the order given,
+ * from the shared pool. **This is what a card page's pairing rows read.** It
+ * was a query per render, about 7,350 a day of 25 full rows each, and the
+ * largest line in Supabase egress once cube pages moved onto the pool. A key
+ * the pool does not hold (a card synced in since it filled) is read directly.
+ */
+export async function getRepresentativeCards(keys: string[]): Promise<BrowseCard[]> {
+  if (keys.length === 0) return [];
+  const pool = await getCardPool();
+  const missing = keys.filter((key) => !pool.representativeByKey.has(key));
+  const fetched = new Map(
+    (await readRepresentativeCardsByKeys(missing)).map((card) => [
+      collapseIdentityKey(card),
+      card,
+    ]),
+  );
+  return keys.flatMap((key) => {
+    const card = pool.representativeByKey.get(key) ?? fetched.get(key);
+    return card ? [card] : [];
+  });
+}
+
+/**
+ * Cards by id with the same columns as the pool, read directly. For the cards
+ * a cube holds that the cached pool predates: a sync added them after it
+ * filled. Few rows, so the correlated count is affordable here.
+ */
+export async function getBrowseCardsByIds(ids: string[]): Promise<BrowseCard[]> {
+  if (ids.length === 0) return [];
+  const rows = await db
+    .select({
+      ...browseColumns,
+      // `retiredSetCode` over `alt.set_code`, because `retiredPrinting` is
+      // qualified as "cards" and would bind to the outer row (database.md).
+      printingCount: sql<number>`(
+        select count(*)::int from ${cards} alt
+         where alt.base_id = ${cards.baseId}
+           and not ${retiredSetCode(sql`alt.set_code`)}
+      )`,
+    })
+    .from(cards)
+    .where(inArray(cards.id, ids))
+    .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
+  return rows as BrowseCard[];
 }
 
 /**
@@ -964,16 +1155,16 @@ export async function getCardIdentities(): Promise<CardIdentity[]> {
  * At most twenty-five rows, so the width is affordable. A query rather than a
  * second pass over `getCardIdentities`, whose five columns cannot draw a card.
  * `printingCount` is computed before the collapse, as the browser does.
+ *
+ * **Read directly only as `getRepresentativeCards`' fallback**, for keys the
+ * shared pool predates, and by `check:pool` to prove the pool's pick matches.
  */
-export async function getRepresentativeCardsByKeys(keys: string[]): Promise<BrowseCard[]> {
+export async function readRepresentativeCardsByKeys(keys: string[]): Promise<BrowseCard[]> {
   if (keys.length === 0) return [];
-  const printingCount = sql<number>`count(*) over (partition by ${cards.baseId})::int`.as(
-    "printing_count",
-  );
   return db
-    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount })
+    .selectDistinctOn([collapseKey], { ...browseColumns, printingCount: printingCountByBase })
     .from(cards)
-    .where(and(inArray(collapseKey, keys), realCard))
+    .where(and(inArray(collapseKey, keys), offeredCard))
     .orderBy(collapseKey, ...canonicalFirst);
 }
 
@@ -993,8 +1184,6 @@ export interface StarterSet {
   cards: number;
 }
 
-let starterSetsMemo: { at: number; value: StarterSet[] } | null = null;
-
 /**
  * Sets worth starting a cube from, with how many cards each would give.
  *
@@ -1003,12 +1192,13 @@ let starterSetsMemo: { at: number; value: StarterSet[] } | null = null;
  * `sync-cards` runs. Labels come from the filter options, which are memoised
  * already, so a warm instance answers this without a query.
  */
-export async function getStarterSets(): Promise<StarterSet[]> {
-  const now = Date.now();
-  if (starterSetsMemo && now - starterSetsMemo.at < CARD_POOL_TTL_MS) {
-    return starterSetsMemo.value;
-  }
+const starterSetsMemo = memoize(CARD_POOL_TTL_MS, readStarterSets);
 
+export function getStarterSets(): Promise<StarterSet[]> {
+  return starterSetsMemo.get();
+}
+
+async function readStarterSets(): Promise<StarterSet[]> {
   const [counts, options] = await Promise.all([
     db
       .select({ code: cards.setCode, cards: countDistinct(collapseKey) })
@@ -1020,11 +1210,8 @@ export async function getStarterSets(): Promise<StarterSet[]> {
 
   const sizes = new Map(counts.map((row) => [row.code, Number(row.cards)]));
   // Filter options are already ordered by printed name.
-  const value = options.sets.flatMap((set) => {
+  return options.sets.flatMap((set) => {
     const size = sizes.get(set.code) ?? 0;
     return size >= STARTER_SET_MIN_CARDS ? [{ code: set.code, label: set.label, cards: size }] : [];
   });
-
-  starterSetsMemo = { at: now, value };
-  return value;
 }

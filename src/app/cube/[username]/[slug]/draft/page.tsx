@@ -3,15 +3,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import type { PoolCounts } from "@/components/draft-settings";
-import { getCubeByOwnerAndSlug } from "@/db/queries/cubes";
+
 import {
   getDraft,
-  getDraftPicks,
   getDraftPools,
   getLatestDraft,
   listDraftsForUser,
 } from "@/db/queries/drafts";
-import { getCurrentUser } from "@/lib/auth";
+import { loadCube, loadViewer } from "@/lib/cube-request";
 import { canViewCube } from "@/lib/cube-access";
 import { btn } from "@/lib/ui";
 
@@ -56,17 +55,17 @@ export default async function DraftPage({
   params: Promise<{ username: string; slug: string }>;
   searchParams: Promise<{ draft?: string | string[]; new?: string | string[] }>;
 }) {
-  const { username, slug } = await params;
-  const query = await searchParams;
+  const [{ username, slug }, query] = await Promise.all([params, searchParams]);
   const requestedId = Array.isArray(query.draft) ? query.draft[0] : query.draft;
   // "New draft" routes here rather than dealing on the spot, so the settings
   // are seen before anything is dealt — otherwise they are reachable only on a
   // cube you have never drafted, which is nobody after the first time.
   const wantsNew = (Array.isArray(query.new) ? query.new[0] : query.new) === "1";
-  const cube = await getCubeByOwnerAndSlug(username, slug);
+  // Both are request-cached, and the `[slug]` layout has already asked, so
+  // neither touches the database or Supabase again here.
+  const [cube, current] = await Promise.all([loadCube(username, slug), loadViewer()]);
 
   // Same rule as the public page: anyone who can view a cube can draft it.
-  const current = await getCurrentUser();
   if (!canViewCube(cube, current?.profile?.id, current?.profile?.isAdmin)) notFound();
 
   const publicPath = `/cube/${cube.ownerUsername}/${cube.slug}`;
@@ -131,14 +130,17 @@ export default async function DraftPage({
   // `?draft=` opens a specific one — that is how a finished draft stays
   // reachable once a newer one exists. Someone else's draft is simply not
   // found, the same convention the actions use.
-  const requested = requestedId ? await getDraft(requestedId) : null;
-  const draft =
-    requested && requested.drafterId === current.profile.id && requested.cubeId === cube.id
+  // The switcher's list does not depend on which draft opens, so it is read
+  // alongside it, and only for this cube.
+  const [requested, forThisCube] = await Promise.all([
+    requestedId ? getDraft(requestedId) : getLatestDraft(cube.id, current.profile.id),
+    listDraftsForUser(current.profile.id, { cubeId: cube.id }),
+  ]);
+  const draft = !requestedId
+    ? requested
+    : requested && requested.drafterId === current.profile.id && requested.cubeId === cube.id
       ? requested
       : await getLatestDraft(cube.id, current.profile.id);
-
-  const history = await listDraftsForUser(current.profile.id);
-  const forThisCube = history.filter((entry) => entry.cubeId === cube.id);
 
   if (!draft || wantsNew) {
     // The settings panel does its own arithmetic from these counts, live as
@@ -171,14 +173,10 @@ export default async function DraftPage({
     );
   }
 
-  const { state, cardsById } = restored;
-
   // The pool is built from the stored picks rather than from engine state:
   // only the rows carry which board a card is on and the (round, pickNumber)
-  // that tells two copies of one card apart.
-  const humanPicks = (await getDraftPicks(draft.id))
-    .filter((pick) => pick.seat === draft.humanSeat)
-    .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
+  // that tells two copies of one card apart. The replay already read them.
+  const { state, cardsById, humanPicks } = restored;
 
   const pool: PoolCard[] = humanPicks.flatMap((pick) => {
     const card = cardsById.get(pick.cardId);

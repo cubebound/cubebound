@@ -127,11 +127,15 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   in drafts already played**, which breaks their replay: a retune needs a new
   bot version, not an edit.
   **Showcase and Promo are printing treatments, not power tiers**, so the
-  resolution looks through `base_id` to the canonical printing — all 120
-  showcase rows resolve that way (70 Rare, 42 Epic). Promo mostly does not (73
-  of 117 are their own base) and lands on `special`, rated a neutral **2, never
-  0**: zero is the bottom of the scale rather than an absence, and 339 Promo
-  rows sit in real cubes, so bots would take every one of them last. A real
+  resolution looks through `base_id` to the canonical printing. Showcase almost
+  always resolves, because `comparePrintings` never makes a Showcase printing
+  canonical while another exists. A promo printing that was its own base
+  landed on `special`, rated a neutral **2, never 0**: zero is the bottom of
+  the scale rather than an absence, and 339 Promo rows sat in real cubes when
+  this was written, so bots would have taken every one of them last. The
+  promos are retired now and no add path lets one into a cube
+  ([printings.md](printings.md)), so this fallback has no live Promo case; it
+  stays for any printing that does not resolve to a tier. A real
   export of the 426-card dev cube comes out 123 rare, 119 uncommon, 82 common,
   80 mythic, 22 special.
 - **Costless is an empty `mana_cost`, not `{0}`** — legends, runes and
@@ -156,6 +160,10 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   with itself. The helper answers with either the resolved request or the
   `Response` to send instead, so a caller that skips the failure branch has no
   cube to read.
+- **A served `draftmancer.txt` records `export_draftmancer`**, through
+  `recordExport` in the same file, called after the file is built. Why it is
+  server-side, its properties and why none names the cube are in
+  [monitoring.md](monitoring.md).
 - **The export lives on the draft screen, as one of three tabs over one settings
   form, and it is the one that opens.** `/cube/{username}/{slug}/draft?new=1`
   leads with **Export to Draftmancer**, then **Draft against bots**, then

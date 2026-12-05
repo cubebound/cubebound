@@ -2,13 +2,8 @@
 
 ## What is shipped
 
-Working: card ingestion (**production** 1,294 printings / 966 `base_id` groups
-across 8 sets; **dev** 1,288 / 960 — the difference is production's six
-riftscribe token rows, see [environments.md](environments.md)). **The card browser
-collapses to fewer than that** — 935 production / 929 dev — because 31 of those
-groups are promo treatments the source spells in the name; see the `collapseKey`
-bullet in [printings.md](printings.md). Also working:
-`/cards` browser, magic-link auth with username claim, cube CRUD, the staged
+Working: card ingestion (sources in [card-data.md](card-data.md)),
+the `/cards` browser, magic-link auth with username claim, cube CRUD, the staged
 edit panel, visual and text views, primer, change log, the public cube view with
 Share and Clone, and CI.
 
@@ -32,7 +27,7 @@ one pack as a single high-resolution image to post, replacing the screenshots
 creators were taking of the pack view. It renders server-side because Riot's card
 CDN sends no CORS headers, which makes it the first feature where card art costs
 us bandwidth, and the reason it is the one export that needs an account. See
-"Crack-A-Pack".
+[crack-a-pack.md](crack-a-pack.md).
 
 **Self-serve account deletion has shipped** — an account can delete itself from
 `/settings`, and `/privacy` describes what that does. See
@@ -43,16 +38,10 @@ us bandwidth, and the reason it is the one export that needs an account. See
 cubed alongside it, and a signed-in owner can add a card to a cube from any
 card's detail box. See [card-browser.md](card-browser.md).
 
-Open items:
-- **The production origin is derived from the request**, not from config —
-  `resolveSiteUrl` reads the forwarded host, so cubebound.gg, preview
-  deployments and localhost each build their own correct magic-link and share
-  URLs. The live domain must stay on the Supabase redirect allowlist; see
-  "Auth and data access" for what breaks when it isn't.
-
-- Feature work lands on a branch and pushes to
-  `github.com/cubebound/cubebound`; `master` is production — see
-  "Environments".
+**Feature cubes on the home page has shipped** — `/` leads with the most-followed
+cubes, chosen by the query rather than by hand, alongside the most-cubed cards
+and the recently updated cubes. See "Landing page" in
+[discovery.md](discovery.md).
 
 ## Build order
 
@@ -86,14 +75,69 @@ open it rather than trusting this.
 6b. ✅ Tokens are not cards: hide them from the browser and keep them out of
     cubes. Merged `351526a`; see the tokens bullet in
     [card-browser.md](card-browser.md).
+6c. ✅ Radiance via Riot's gallery feed. Added and pulled forward by the owner on
+    17 October 2026, because Riftcodex stopped updating and never carried
+    Radiance: Riot's own feed becomes the only source, with corrections for
+    the cards Riot has wrong, and the promo sets it does not carry are retired
+    (kept for old drafts, offered nowhere, every cube moved off them by
+    `retire-promos`). Merged `4218593`; production was synced and moved off the
+    promos before the deploy, in the order [card-data.md](card-data.md) gives.
+    See also [printings.md](printings.md).
+6d. ✅ Next.js 16.4.3, out of order for the 14 October 2026 security release.
+    Merged `f0ae84c`.
+6e. ✅ Codebase cleanup from the 23 October 2026 review, with the owner's calls
+    on it. Merged `975f8e3`, `75d9933`, `3309b05`. It includes the 9 October
+    to-do "stop a deploy from silently losing editor saves": a stale tab now
+    says the site was updated, and its staged edits survive the reload
+    ([cube-editor.md](cube-editor.md)). The `proxy.ts` move was built on
+    a branch held for a Fluid Active CPU baseline, and dropped unmerged by the
+    owner on 5 December 2026; its last commit was `c25c788`
+    ([monitoring.md](monitoring.md) still lists the move as untried).
+6f. ✅ Feature cubes on the home page. Added to the build order unordered on 26
+    September 2026 and pulled forward by the owner on 11 November 2026. Merged
+    `f970223`, `6273731`: the most-followed cubes, the most-cubed cards and a hero that
+    changes once a UTC day; see "Landing page" in [discovery.md](discovery.md).
+6g. ✅ Ko-fi tips toward hosting, added and pulled forward by the owner on 12
+    November 2026 ahead of moving to Vercel Pro. Merged `f9b9a4e`: a link in
+    the footer, the account menu and under a finished draft's export, and
+    nowhere else; see the tips bullet in [chrome-and-theme.md](chrome-and-theme.md).
+6h. ✅ Cut Supabase egress, added and pulled forward by the owner on 30 November
+    2026 after production went over the free plan's egress quota. Merged
+    `05a92f0`: cube pages hydrate from a card pool shared across instances, the
+    popularity snapshot is read once an hour for the whole site, and postgres-js
+    no longer reads `pg_type` per connection; see [page-speed.md](page-speed.md)
+    and the egress bullet in [monitoring.md](monitoring.md).
+6i. ✅ Next.js 16.4.6, out of order for the November 2026 security release.
+    Merged `a7d454a`.
+6j. ✅ Card pages read their pairing rows from the shared card pool, a
+    follow-up to 6h added by the owner on 2 December 2026, after the first
+    day's numbers showed card pages had become the largest egress line.
+    Merged `897beec`; see [page-speed.md](page-speed.md).
+6k. ✅ The popularity read runs about once an hour again, a follow-up to 6h
+    added by the owner on 4 December 2026 after production showed it running
+    about 85 times a day: a snapshot past its hour is held for 30 seconds
+    instead of refused, and each real read is logged. Merged `43d672d`;
+    see [discovery.md](discovery.md) and [monitoring.md](monitoring.md).
+6l. ✅ Count exports, added by the owner on 4 December 2026 to measure whether
+    the Draftmancer export and Crack-A-Pack are used: server-side Vercel Web
+    Analytics events for the Draftmancer file and a downloaded pack image, and
+    a client event for a copied deck list. Merged `3fd8706`; see
+    [monitoring.md](monitoring.md) and [exports.md](exports.md). Server events
+    need `VERCEL_WEB_ANALYTICS_ENDPOINT` set in Production to arrive.
+6m. ✅ Snappiness pass, added by the owner on 4 December 2026, who sees speed
+    as the site's edge over its competitors: optimistic filters, edits, picks
+    and Add to cube, parallel server reads, loading screens, client-switched
+    cube views and tabs, image priority, a card box that keeps its size, and
+    the Sort label on `/cards`. Merged `8ce7a75`, with `cec71a6` fixing a
+    `check:auth-flow` race that predated it. The details are in
+    [cube-views.md](cube-views.md), [cube-editor.md](cube-editor.md),
+    [card-browser.md](card-browser.md), [card-images.md](card-images.md) and
+    [draft.md](draft.md).
 
 **Next**
 
 8. The Draftmancer round trip — a spike, not a build.
 9. Smarter bots. Lower priority.
-
-**Unordered**: Feature cubes on the home page, added to the build order doc on
-26 September 2026 without a place in it yet.
 
 **Workflow** (items 10 to 14, all of which are about how the work gets done rather
 than what ships)

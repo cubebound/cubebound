@@ -20,13 +20,21 @@
  * guarding: the regression to prevent is someone removing the pool bounds or
  * the memo, and both of those are checkable directly and deterministically.
  *
- * Needs a database for the memo assertions, but issues six reads, not 240.
+ * Needs a database for the memo assertions, but issues nine reads, not 240.
  *
  *   npm run check:pool
  */
 import { readFileSync } from "node:fs";
 
-import { getFilterOptions, searchCards } from "../src/db/queries/cards";
+import {
+  getCardIdentities,
+  getCardPool,
+  getFilterOptions,
+  readRepresentativeCardsByKeys,
+  searchCards,
+} from "../src/db/queries/cards";
+import { collapseIdentityKey } from "../src/lib/card-ids";
+import { memoize } from "../src/lib/memo";
 import { getCardPopularity, resetCardPopularityMemo } from "../src/db/queries/discovery";
 
 const failures: string[] = [];
@@ -152,6 +160,71 @@ try {
       "fires the whole-table read once per request in flight",
   );
 
+  // ---- a stale shared snapshot is held briefly, not refused --------------
+  // Refusing it sent every request back to the shared layer, and each started
+  // its own database read until the refresh landed: ~85 reads a day in
+  // production against the 24 the hour promises. Pure: a counting reader and a
+  // stubbed clock, no database.
+  {
+    const realNow = Date.now;
+    let now = 1_000_000;
+    Date.now = () => now;
+    try {
+      let reads = 0;
+      const memo = memoize(5 * 60_000, async () => ++reads, { ttlFor: () => 30_000 });
+      await memo.get();
+      now += 20_000;
+      await memo.get();
+      expect(reads === 1, `a value with ttlFor 30s was re-read after 20s (${reads} reads)`);
+      now += 15_000;
+      await memo.get();
+      expect(reads === 2, `a value with ttlFor 30s was not re-read after 35s (${reads} reads)`);
+    } finally {
+      Date.now = realNow;
+    }
+  }
+  const popularitySource = readFileSync("src/db/queries/discovery.ts", "utf8");
+  expect(
+    !/cacheIf:\s*\(value\)\s*=>\s*Date\.now\(\)\s*-\s*value\.readAt/.test(popularitySource) &&
+      /ttlFor:[\s\S]{0,200}POPULARITY_STALE_RETRY_MS/.test(popularitySource),
+    "popularityMemo must hold a stale shared snapshot for POPULARITY_STALE_RETRY_MS via " +
+      "ttlFor, not refuse it with cacheIf: refusing it multiplied the database reads",
+  );
+
+  // ---- arrays still decode without the driver's type lookup -------------
+  // `fetch_types: false` (src/db/index.ts) means a raw `sql` array arrives as a
+  // literal string. `summarise` would then iterate characters, and every key in
+  // the snapshot would be one letter: nothing throws, every percentage is
+  // wrong. A decoded key always reads `name|Type`. Uses the snapshot and the
+  // page already read above, so this costs no query.
+  expect(
+    /\bfetch_types:\s*false\b/.test(source),
+    "src/db/index.ts must set `fetch_types: false`: postgres-js otherwise reads the " +
+      "pg_type catalog on every new connection, which was a tenth of Supabase egress",
+  );
+  const keys = [...concurrent[0].byKey.keys()];
+  expect(
+    keys.length > 0 && keys.every((key) => /.\|[A-Z][a-z]+$/.test(key)),
+    `popularity keys are not \`name|Type\` (first: ${JSON.stringify(keys.slice(0, 3))}): ` +
+      "readCubeCardSets' array_agg is not being decoded; it needs .mapWith(<an array column>)",
+  );
+  const page = await searchCards({});
+  expect(
+    page.cards.length > 0 && page.cards.every((card) => Array.isArray(card.domains)),
+    "card.domains came back as something other than an array: Drizzle's array columns " +
+      "must still decode with fetch_types off",
+  );
+
+  // ---- the big reads are shared across instances ------------------------
+  // In-process memos alone cost every cold Vercel instance its own whole-table
+  // read, which took the project over its Supabase egress quota in November
+  // 2026. These two were most of it.
+  const discoverySource = readFileSync("src/db/queries/discovery.ts", "utf8");
+  expect(
+    /sharedCache\([\s\S]{0,200}readCubeCardSets\(\)/.test(discoverySource),
+    "readCubeCardSets must be read through sharedCache (src/db/cache.ts)",
+  );
+
   // ---- a bad read is never cached --------------------------------------
   // Production once served a rarity filter whose only option was "966" — the
   // card count, which the count query aliased `value`, exactly the shape the
@@ -169,6 +242,63 @@ try {
     !/select\(\{ value: grouped/.test(cardsSource),
     "the old ambiguous `value` alias is back on the count query",
   );
+  // The card-pool memos share their in-flight read through `memoize`, which
+  // the popularity assertion above exercises. A hand-rolled `{ at, value }`
+  // memo would quietly lose that, so none may come back.
+  for (const [file, source] of [
+    ["src/db/queries/cards.ts", cardsSource],
+    ["src/db/queries/discovery.ts", readFileSync("src/db/queries/discovery.ts", "utf8")],
+  ] as const) {
+    expect(
+      !/:\s*\{\s*at:\s*number;\s*value:/.test(source),
+      `${file} holds a hand-rolled { at, value } memo: use memoize() from ` +
+        `src/lib/memo.ts, which shares a read that is still in flight`,
+    );
+  }
+  expect(
+    /sharedCache\(\s*readCardPool\b/.test(cardsSource),
+    "the card pool must be read through sharedCache (src/db/cache.ts): getCubeCards " +
+      "hydrates from it, and per-instance reads of it were half of Supabase egress",
+  );
+  // The card page's pairing rows: a query per render was the largest egress
+  // line left once cube pages moved onto the pool (~7,350 calls a day).
+  const cardPageSource = readFileSync("src/app/cards/[type]/[slug]/page.tsx", "utf8");
+  expect(
+    /\bgetRepresentativeCards\(/.test(cardPageSource) &&
+      !/readRepresentativeCardsByKeys/.test(cardPageSource),
+    "the card page must read its pairing rows with getRepresentativeCards (the shared " +
+      "card pool), not a query per render",
+  );
+
+  // ...and the pool's pick must be the row the SQL would pick. The JS pass in
+  // `pickRepresentatives` and the SQL `distinct on … canonicalFirst` are two
+  // definitions of one rule; this is the assertion that they agree, on every
+  // offered card, including the printing count each tile shows.
+  const identityKeys = (await getCardIdentities()).map((identity) => identity.key);
+  const pool = await getCardPool();
+  const fromSql = new Map(
+    (await readRepresentativeCardsByKeys(identityKeys)).map((card) => [
+      collapseIdentityKey(card),
+      card,
+    ]),
+  );
+  const disagree = identityKeys.filter((key) => {
+    const a = pool.representativeByKey.get(key);
+    const b = fromSql.get(key);
+    return !a || !b || a.id !== b.id || a.printingCount !== b.printingCount;
+  });
+  expect(
+    identityKeys.length > 0 && disagree.length === 0,
+    `the pool's representative printing differs from the SQL's for ${disagree.length} ` +
+      `card(s), first ${JSON.stringify(disagree.slice(0, 3))}: pickRepresentatives in ` +
+      "cards.ts has drifted from canonicalFirst / offeredCard",
+  );
+  expect(
+    pool.representativeByKey.size === identityKeys.length,
+    `the pool holds ${pool.representativeByKey.size} representatives but there are ` +
+      `${identityKeys.length} card identities: one side is collapsing or filtering differently`,
+  );
+
   expect(
     cardsSource.includes("looksLikeFilterOptions"),
     "getFilterOptions must validate before memoising, or one bad read sticks " +
@@ -187,7 +317,13 @@ try {
       `popularity ${popularityCold}ms then ${popularityWarm}ms and shared in flight`,
   );
 } catch (error) {
-  failures.push(`check crashed: ${(error as Error).stack ?? (error as Error).message}`);
+  // Drizzle wraps a database error as "Failed query: …" and keeps the real one
+  // in `cause`, which is the only part that says what went wrong.
+  const cause = (error as Error).cause;
+  failures.push(
+    `check crashed: ${(error as Error).message.slice(0, 200)}` +
+      (cause ? `\n   cause: ${String((cause as Error).message ?? cause)}` : ""),
+  );
 }
 
 if (failures.length > 0) {

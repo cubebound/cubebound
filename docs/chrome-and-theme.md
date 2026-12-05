@@ -56,6 +56,8 @@
   `/welcome` username field is that case: its prefix and input take one
   `focus-within:` ring on the wrapper and the input opts out of its own, because
   the global ring around the input alone left the prefix looking outside the box.
+  The card filter bar's **Sort** box is the same case, with
+  `has-[:focus-visible]:` on the wrapper so a mouse click still paints nothing.
 - **One cursor rule in `globals.css` gives every button a pointer**, next to
   that focus rule and there for the same reason. **Tailwind v4's Preflight
   leaves `<button>` on the browser default of `cursor: default`; v3 set
@@ -88,7 +90,9 @@
   in one rule, so the site's ~40 headings cannot drift apart and no heading
   needs its own `tracking-tight`. Inter carries the dense card tables on
   purpose: character at 12–14px is noise. Geist Mono stays for the error
-  digest, the cube URL on Settings and `.primer code`.
+  digest, the cube URL on Settings and `.primer code`, and is **not
+  preloaded** (`preload: false`): those are rarely on a first view, so a
+  preload put a font download ahead of every page for nothing.
 - **Dark is the default, and the theme is a cookie, not a media query.** The
   card art is dark-bordered on a dark frame, so a light page puts a bright
   margin around every image. `resolveTheme` in `src/lib/theme.ts` falls back to
@@ -104,8 +108,8 @@
   upper bound: a 30-character one pushed Sign out past the right edge of a
   phone, which is the bug that prompted this. The avatar is a fixed 32px, the
   full name is in its `aria-label` and at the top of the menu it opens
-  (Profile / Settings / Log out). Below `sm` the nav also drops "Your " from
-  the cube and draft links, shrinks the logo and **hides the wordmark**,
+  (Profile / Settings / Support on Ko-fi / Log out). Below `sm` the nav also
+  drops "Your " from the cube and draft links, shrinks the logo and **hides the wordmark**,
   without which a 320px screen still overflowed. The nav is at its width
   budget: adding a sixth item means taking one away or collapsing them behind
   a menu, and the check is a 320px screenshot, not an opinion.
@@ -113,7 +117,7 @@
   with the flag alone**, and framing the site to get a narrow viewport is
   blocked by our own `frame-ancestors 'none'`. Drive
   `Emulation.setDeviceMetricsOverride` over CDP against a headless Chrome on
-  :9222 — the same WebSocket approach `check-auth-flow.mts` uses — and assert
+  :9222 — `openPage` in `scripts/lib/chrome.ts` is the driver the checks use — and assert
   `scrollWidth === clientWidth` rather than eyeballing it.
 - **The nav's section links carry a current-page indicator**, which is why
   `src/app/nav-links.tsx` is a client component in an otherwise server-rendered
@@ -122,9 +126,10 @@
   The indicator is an `::after` bar rather than a border so it adds nothing to
   the link's box and the nav's height cannot shift between pages.
 - **The brand mark lives in `src/components/logo.tsx`, and there are two of
-  them.** Every surface that shows the logo — nav, landing page, 404 —
+  them.** Every surface that shows the logo — nav, error page, 404 —
   renders that component, so the artwork changes in one place;
-  the *size* picks the file. `lg` (64px) gets `public/logo.svg`, the detailed
+  the *size* picks the file. `lg` (64px, the error page and the 404) gets
+  `public/logo.svg`, the detailed
   mark with dashed rear edges, five floating cards and sparkles. `sm`/`md`
   (26–30px, the nav) get `public/logo-mark.svg`: the cube silhouette and its
   spokes, nothing else.
@@ -150,6 +155,27 @@
   because Explore puts a username on every row and the cube URL carries one, so
   both were link-shaped dead ends. `/settings` is the account page beside it —
 sign-in methods, and nothing else yet; see [auth.md](auth.md).
+- **The footer carries the Cube Cobra credit**, moved there from the home page
+  so it is said once for the whole site. **Its "Suggest a feature" link opens an
+  X DM and renders only while `X_ACCOUNT_ID` in `src/app/layout.tsx` is
+  non-empty**: X addresses a DM by the account's numeric id, not its handle, so
+  there is nothing to link to until the owner fills that constant in, and an
+  empty one must not offer a DM to nobody. **Its "Support on Ko-fi" link is a
+  plain outbound link, deliberately not Ko-fi's floating widget**: the widget
+  loads a third-party script and iframe on every page, which `/privacy` would
+  have to disclose and the planned `script-src` policy (see `next.config.ts`)
+  would have to allow.
+- **Tips are offered only where they cannot read as begging, and every link
+  reads `KOFI_URL` from `src/lib/support.ts`**: the footer, an account-menu
+  item (signed-in people are the regulars, and a menu item costs no space), and one quiet line under
+  the export on a finished draft's end screen, which is the moment someone has
+  just got something out of the site. Each opens in a new tab, since it leaves
+  the site. The aim is that the option is visible without the site begging, so
+  **it is deliberately absent elsewhere**: not on public cube pages, where it
+  would read as the cube's owner asking for money or put the site's ask on
+  their page; not in the editor or during picks, where people are mid-task; and
+  not in the nav, a banner or a popup — the nav is at its width budget (above)
+  and a banner reads as begging. A new placement should clear the same bar.
 - `not-found.tsx` covers unknown URLs *and* every `notFound()` call, so a
   private cube and a cube that never existed look identical — the 404 must not
   become a way to test whether a cube id is real. `error.tsx` leads with "Try

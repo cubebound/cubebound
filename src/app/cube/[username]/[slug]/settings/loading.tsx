@@ -1,7 +1,7 @@
-import { SkeletonCube } from "@/components/skeleton";
+import { SkeletonForm } from "@/components/skeleton";
 
-/** Shown while a cube page renders. See src/components/skeleton.tsx for why
- *  this file has to exist at all on a dynamic route. */
+/** Shown while cube settings render: a form, so a form's shape, not the cube
+ *  page's columns. See src/components/skeleton.tsx for why it exists. */
 export default function Loading() {
-  return <SkeletonCube />;
+  return <SkeletonForm />;
 }

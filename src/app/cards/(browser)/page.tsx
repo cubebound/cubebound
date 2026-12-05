@@ -6,7 +6,7 @@ import { PAGE_SIZE, searchCards, getFilterOptions } from "@/db/queries/cards";
 import { popularityForCards } from "@/lib/card-popularity";
 import { cardFiltersFromParams, type SearchParams } from "@/lib/card-search-params";
 import { DEFAULT_CARD_SORT } from "@/lib/riftbound";
-import { loadCardPopularityIfAvailable } from "@/lib/cube-request";
+import { loadCardPopularityIfAvailable, loadViewer } from "@/lib/cube-request";
 
 import CardGrid from "./card-grid";
 
@@ -29,11 +29,14 @@ export default async function CardsPage({
 }) {
   const filters = cardFiltersFromParams(await searchParams);
 
-  const [options, result, snapshot] = await Promise.all([
+  const [options, result, snapshot, viewer] = await Promise.all([
     getFilterOptions(),
     // Most played unless the URL chose another order; this page only.
     searchCards({ ...filters, sort: filters.sort ?? DEFAULT_CARD_SORT }),
     loadCardPopularityIfAvailable(),
+    // The nav has already asked in this request (`cache()`), so this is free,
+    // and it lets the detail box reserve the Add control's space from the start.
+    loadViewer(),
   ]);
 
   // Built for the sixty cards on *this* page, never for the whole pool: the
@@ -69,7 +72,7 @@ export default async function CardsPage({
         </p>
       ) : (
         <div className="space-y-6">
-          <CardGrid cards={result.cards} popularity={popularity} />
+          <CardGrid cards={result.cards} popularity={popularity} signedIn={Boolean(viewer?.profile)} />
           <CardPagination
             filters={filters}
             page={result.page}

@@ -56,6 +56,78 @@ counted the maybeboard, which nothing else does.
   disagrees. It is a low-stakes control people click while scanning a list, and
   waiting on the network makes the list feel broken.
 
+## Landing page
+
+`/` exists to show a first-time visitor, within one screen, real cubes they can
+draft now. Its reads are in `src/app/home-data.ts` and its sections in
+`src/app/home-sections.tsx`; how they stream is in [routes.md](routes.md). The
+approved mockup is <https://claude.ai/artifact/7BqUGzmQznbDfhWtjbv92Q>.
+
+- **Featured cubes are the most-followed, chosen by the query alone.**
+  `searchCubes({ sort: "follows", minCards: 300, limit: 6 })`, so Explore's
+  rules (public only, moderation) apply for free and nobody hand-picks: a
+  curated shelf on a one-person site is the owner's taste presented as the
+  community's. If the owner ever asks, a small blocklist constant is the
+  accepted escape hatch, not a picker. **When none qualifies the section is
+  hidden**, because an empty grid under that heading says nothing.
+- **Recently updated is `sort: "updated"`, `minCards: 100`, `limit: 5`, drawn by
+  `CubeResults`** so a cube reads the same here as on Explore. A phone gets
+  text-only rows through `coverFromSm`, which hides the cover below `sm` with
+  CSS. **Not `omitCover`**: wider screens still draw the art, and a null cover
+  renders the "No cards yet" placeholder rather than nothing. Follow state is
+  requested only when someone is signed in, so signed out it costs no query.
+- **No memo on either cube list, deliberately.** A cube made private or hidden
+  has to drop out on the next request, not when a TTL expires.
+- **No totals anywhere on the page**, for the same reason Explore reports none:
+  no "cubes built" counter, and `searchCards().total` is never rendered.
+  Per-cube follower and card counts are fine; they describe one cube, not the
+  site.
+- **Most-cubed cards are the opening page of `/cards`**, `searchCards({ sort:
+  "played" })`, which is memoised, plus `popularityForCards`, so the label and
+  the href are the card browser's own. **Only cards with a label are kept**: if
+  the snapshot failed while that page was memoised it is in printed order, and
+  the filter stops printed order being presented as popularity. A card below
+  the owner floor is drawn unlinked rather than pointed at a 404. With
+  popularity unavailable the whole section hides: `loadMostCubed` reports to
+  Sentry and returns null, because a row of cards with no numbers under that
+  heading is a claim the page cannot back.
+- **The hero fan changes once a day; that is the owner's requirement.** It is
+  three of the top 20 most-cubed cards in distinct domains, picked by
+  `pickHeroCards` in `src/lib/hero-cards.ts`. **Each card is scored by
+  `createRng("home-hero", <UTC day>, card.id)` and the lowest scores win**,
+  rather than the list being shuffled: the top 20 shifts when the hourly
+  snapshot refreshes, and with a shuffle one card entering or leaving would
+  reshuffle every pick mid-day. `loadHeroCards` additionally pins the picks per
+  instance for the UTC day. The residual: two cold instances can disagree only
+  if their top-20 reads differ *and* the difference touches a picked card.
+  **Without popularity it falls back to the covers of the three most-followed
+  cubes**, already loaded for the grid so it costs no query, and a fallback is
+  never pinned; fewer than three means no fan. **The caption under the fan
+  ("Three of the most-cubed cards…") renders only over the daily picks**,
+  never over the fallback covers, where it would be false; `loadHeroCards`
+  returns `featured` to say which it is. The fan and its caption are decoration
+  (`aria-hidden`, since the same cards are named in the row below) and hidden
+  below `lg`.
+- **One Draft button per cube card**, to `/cube/{owner}/{slug}/draft?new=1`,
+  the settings screen whose tabs are the Draftmancer export, bots and
+  Crack-A-Pack ([exports.md](exports.md)). The spec had separate "Bot draft" and
+  "Draftmancer" actions; the owner merged them because both landed on that one
+  URL. **Bots need an account and the export does not**, so the copy says
+  exactly that and never offers a no-account bot draft.
+- **Signed out, Browse cubes leads**: a first-time visitor needs to see cubes
+  before a form. The secondary, Build a cube, links to `/login?next=/cubes/new`
+  directly, because `/cubes/new` bounces a signed-out visitor to a bare
+  `/login` and the destination is lost. Signed in, Create a cube (or Choose a
+  username) leads and Browse cubes follows, and a "Your cubes" strip (three most
+  recently edited, `omitCover`, linking on to `/cubes?tab=followed`) renders
+  only for an account that has cubes. It streams in under
+  `YourCubesStripPlaceholder`, its own shape, rather than a `null` fallback
+  that let it push every section below it down on arrival: three panels in a
+  row from `sm` up, where the count changes no height, and one on a phone,
+  where they stack and most accounts have one cube. An account with none sees
+  the placeholder collapse, the rarer case. What the page costs is in
+  [page-speed.md](page-speed.md).
+
 ## How often a card is cubed
 
 `readCubeCardSets` and `getCardPopularity`, in the same file, are the read
@@ -92,19 +164,43 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   `conditions()` survives the outer query joining `cube_cards` itself, because
   the subquery's own `from cube_cards` shadows the outer range variable while
   `cubes` still correlates outward. Worth knowing before adding a second join.
+  The `array_agg` is decoded with `.mapWith(cards.tags)`, and must stay that
+  way, for the reason in [database.md](database.md).
 - **An hour of TTL, against the card pool's five minutes.** These numbers
   describe what people have *built*, so they cannot be pinned to the sync the
   way the filter options are — but nothing on screen is wrong for being an hour
   behind, because a percentage over hundreds of cubes does not visibly move when
   one card is added.
+- **The hour belongs to the shared layer; each instance holds the summary for
+  five minutes in front of it.** The raw sets are read through `sharedCache`
+  ([page-speed.md](page-speed.md)), so the database pays for them about once an
+  hour for the whole site rather than once per cold instance, which made this
+  read a fifth of the project's Supabase egress. The raw sets are cached rather
+  than the summary because the summary holds Maps and pairings need each cube's
+  whole set. They include private cubes' card lists, which is server-side
+  storage never sent to a client, the same as the in-process snapshot always
+  was. They are stored with the time they were read, and the in-process memo's
+  `ttlFor` keeps a value already older than the hour for thirty seconds
+  (`POPULARITY_STALE_RETRY_MS`) instead of five minutes: the shared cache
+  serves stale while it refreshes, so after a quiet spell it can hand back
+  something days old. **It used to refuse such a value outright**
+  (`cacheIf`), and that sent every request back to the shared layer, each one
+  starting its own database read until the refresh landed, for the reason in
+  [page-speed.md](page-speed.md): production ran this read about 85 times a
+  day, not 24. **The worst case is about an hour plus five minutes** (plus up
+  to thirty seconds), not two hours. The shared reader reports its own failures
+  to Sentry, because Next swallows a failed background refresh, and logs each
+  real database read ([monitoring.md](monitoring.md)). The entry carries the
+  tag `card-popularity`, but nothing calls `revalidateTag`, for the reason in
+  the `resetCardPopularityMemo` bullet below; a `revalidatePath` can still
+  expire it ([page-speed.md](page-speed.md)).
 - **The shared in-flight promise is the point of the memo, not a refinement of
-  it.** A TTL only deduplicates calls that arrive after the first has
-  *finished*; concurrent ones each miss and each fire their own read. That is
-  the burst against a pool of six that took the site down
-  ([page-speed.md](page-speed.md)), and this read scans every qualifying cube
-  rather than a page of sixty. The promise is cleared in a `finally` so one bad
-  read does not wedge every later caller onto a rejected one. `check:pool`
-  asserts both halves, the coalescing by object identity rather than by timing.
+  it**, and it matters most here: this read scans every qualifying cube rather
+  than a page of sixty. `memoize` provides it, for the reason in
+  [page-speed.md](page-speed.md). The promise is cleared when the read
+  settles, so one bad read does not wedge every later caller onto a rejected
+  one. `check:pool` asserts both the memo and the coalescing, the second by
+  object identity rather than by timing.
 - **A failed refresh serves the last good snapshot**, reported to Sentry, and
   the memo keeps its old time so the next request tries again: numbers an hour
   or two old are still true, and throwing would take every card page down with
@@ -125,7 +221,7 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   because the app has no event that should invalidate a statistic early and
   giving it one would mean deciding what does.
 - `loadCardPopularity` in `src/lib/cube-request.ts` wraps the whole thing in
-  `cache()`. The two layers answer different questions: the module memo decides
-  how *stale* the numbers may be across requests, and `cache()` decides how many
+  `cache()`. The layers answer different questions: the module memo and the
+  shared cache behind it decide how *stale* the numbers may be across requests, and `cache()` decides how many
   times a single render asks while the first await may not have resolved into
   the memo yet.

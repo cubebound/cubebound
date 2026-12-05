@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 
 import {
   addCardAction,
@@ -9,6 +9,7 @@ import {
   cubeCopiesAction,
   listCubeChoicesAction,
 } from "@/app/cube/actions";
+import { SkeletonLine } from "@/components/skeleton";
 import type { CubeChoice } from "@/db/queries/cubes";
 import { btn, errorText, link, selectSm } from "@/lib/ui";
 
@@ -57,7 +58,16 @@ const LOST =
  * resolves the cube you last had open, or your most recently edited one, and
  * how many copies of this card it holds. Your whole list loads only when you
  * press Change, because most of the time you are adding to the one cube
- * already on screen. Signed out, the answer is `signedOut` and nothing renders.
+ * already on screen.
+ *
+ * **The box never changes size when this arrives.** `signedIn` comes from the
+ * page, which reads the request-cached viewer the nav already paid for, so a
+ * signed-out reader gets nothing and no request at all, and a signed-in one
+ * gets the control's final shape from the first frame: the row, a placeholder
+ * where the cube name will be, a disabled Add, and the hint line. Rendering
+ * nothing while loading grew the box by both rows, and since the box is
+ * centred it jumped upward as it opened. Every state below keeps the same two
+ * rows for the same reason.
  *
  * The add itself is the editor's `addCardAction`, so ownership, suspension,
  * the token refusal and the change log all apply unchanged, and the card lands
@@ -65,7 +75,24 @@ const LOST =
  * promise, per the root CLAUDE.md, so a dropped request is a message, not the
  * error page.
  */
-export default function AddToCube({ cardId }: { cardId: string }) {
+export default function AddToCube({ cardId, signedIn }: { cardId: string; signedIn: boolean }) {
+  if (!signedIn) return null;
+  return <AddToCubeControl cardId={cardId} />;
+}
+
+/** The two rows every state occupies, so nothing reflows between them. */
+function Rows({ row, hint }: { row: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="space-y-2 text-sm">
+      <div className="flex min-h-9 flex-wrap items-center gap-2">{row}</div>
+      <p className="min-h-4 text-xs text-subtle" aria-live="polite">
+        {hint}
+      </p>
+    </div>
+  );
+}
+
+function AddToCubeControl({ cardId }: { cardId: string }) {
   const [target, setTarget] = useState<Choice | null>(null);
   const [copies, setCopies] = useState(0);
   const [state, setState] = useState<"loading" | "hidden" | "none" | "ready">("loading");
@@ -74,7 +101,6 @@ export default function AddToCube({ cardId }: { cardId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -99,16 +125,39 @@ export default function AddToCube({ cardId }: { cardId: string }) {
     };
   }, [cardId]);
 
-  if (state === "loading" || state === "hidden") return null;
+  // A failed lookup keeps its space empty rather than collapsing: the rest of
+  // the box is unaffected, and it does not move.
+  if (state === "hidden") return <Rows row={null} />;
+
+  if (state === "loading") {
+    return (
+      <Rows
+        row={
+          <>
+            <span className="flex items-center gap-1.5 text-muted">
+              Add to <SkeletonLine className="h-4 w-28" />
+            </span>
+            <button type="button" disabled className={`${btn.primarySm} ml-auto`}>
+              Add
+            </button>
+          </>
+        }
+      />
+    );
+  }
 
   if (state === "none") {
     return (
-      <p className="text-sm text-muted">
-        <Link href="/cubes/new" className={link}>
-          Create a cube
-        </Link>{" "}
-        to add cards to it from here.
-      </p>
+      <Rows
+        row={
+          <p className="text-muted">
+            <Link href="/cubes/new" className={link}>
+              Create a cube
+            </Link>{" "}
+            to add cards to it from here.
+          </p>
+        }
+      />
     );
   }
 
@@ -150,29 +199,36 @@ export default function AddToCube({ cardId }: { cardId: string }) {
     });
   };
 
+  /**
+   * Counts the copy and says so on the click, then confirms with the server.
+   * An add is one row the reader can see the outcome of, so waiting on the
+   * action's auth, ownership, insert and change log before saying "Added" was
+   * pure delay. A refusal or a dropped request takes the copy back off and
+   * shows why. Add stays clickable: each press is its own copy, which is what
+   * the count already says.
+   */
   const add = () => {
     if (!target) return;
-    setMessage(null);
     setError(null);
-    setAdding(true);
-    startTransition(async () => {
-      try {
-        const result = await addCardAction(target.id, cardId);
-        if (result.error) return setError(result.error);
-        setCopies((n) => n + 1);
-        setMessage(`Added to ${target.name}.`);
-        rememberCube(target.id);
-      } catch {
-        setError(LOST);
-      } finally {
-        setAdding(false);
-      }
-    });
+    setCopies((n) => n + 1);
+    setMessage(`Added to ${target.name}.`);
+    rememberCube(target.id);
+    const undo = (why: string) => {
+      setCopies((n) => Math.max(0, n - 1));
+      setMessage(null);
+      setError(why);
+    };
+    addCardAction(target.id, cardId)
+      .then((result) => {
+        if (result.error) undo(result.error);
+      })
+      .catch(() => undo(LOST));
   };
 
   return (
-    <div className="space-y-2 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
+    <Rows
+      row={
+        <>
         {picking ? (
           <select
             autoFocus
@@ -209,11 +265,12 @@ export default function AddToCube({ cardId }: { cardId: string }) {
           disabled={pending || !target}
           className={`${btn.primarySm} ml-auto`}
         >
-          {adding ? "Adding…" : "Add"}
+          Add
         </button>
-      </div>
-      <p className="text-xs text-subtle" aria-live="polite">
-        {error ? (
+        </>
+      }
+      hint={
+        error ? (
           <span className={errorText}>{error}</span>
         ) : message ? (
           `${message} ${copies} ${copies === 1 ? "copy" : "copies"} in the cube now.`
@@ -221,8 +278,8 @@ export default function AddToCube({ cardId }: { cardId: string }) {
           `Already in this cube (${copies} ${copies === 1 ? "copy" : "copies"}). Add puts in another.`
         ) : (
           "Goes in the section the cube files it under."
-        )}
-      </p>
-    </div>
+        )
+      }
+    />
   );
 }

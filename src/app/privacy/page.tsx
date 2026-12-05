@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 /** The date the wording below last changed. Update it when the policy does. */
-const LAST_UPDATED = "26 September 2026";
+const LAST_UPDATED = "4 December 2026";
 
 /** Where privacy requests go. Defined once — it appears four times below, and
  *  a policy that lists an address nobody reads is worse than no policy. */
@@ -39,7 +39,9 @@ const linkClass = "underline underline-offset-2 hover:text-ink";
  * here. The names are written out rather than imported, so nothing breaks
  * when a constant changes and this list is the only thing tying them
  * together. "analytics" means the
- * Vercel Analytics component in the root layout, and the deletion section points
+ * Vercel Analytics component in the root layout plus the export events sent by
+ * `recordExport` and `deck-export.tsx` (docs/monitoring.md lists them and their
+ * properties, and the paragraph below must name every property), and the deletion section points
  * at the self-serve button on /settings — which must stay in step with it, since
  * promising a button that isn't built, or building one this page never mentions,
  * would be the one genuinely dishonest thing this page could do. It also states
@@ -151,6 +153,15 @@ export default function PrivacyPolicy() {
             We count page views using Vercel Analytics, which is cookieless and
             does not build a profile of you or follow you between sites. It
             records which pages are visited, not who visited them.
+          </p>
+          <p>
+            We count exports the same way: downloading a cube for Draftmancer,
+            downloading a pack image, or copying a drafted deck. A download
+            records whether it came from the cube&rsquo;s owner, another
+            signed-in player or a visitor, and a Draftmancer download also
+            records how many players the file was sized for. A copied deck
+            records whether it was the main deck or the sideboard. None of them
+            names the cube or the account.
           </p>
           <p>
             We may also record technical error reports when something breaks, to
