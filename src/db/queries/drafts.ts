@@ -143,7 +143,7 @@ export async function countDraftsForUser(userId: string): Promise<number> {
 
 export async function listDraftsForUser(
   userId: string,
-  options: { limit?: number; offset?: number } = {},
+  options: { limit?: number; offset?: number; cubeId?: string } = {},
 ): Promise<DraftSummary[]> {
   const rows = await db
     .select({
@@ -160,26 +160,31 @@ export async function listDraftsForUser(
     .from(drafts)
     .innerJoin(cubes, eq(cubes.id, drafts.cubeId))
     .innerJoin(users, eq(users.id, cubes.ownerId))
-    .where(eq(drafts.drafterId, userId))
+    .where(
+      options.cubeId
+        ? and(eq(drafts.drafterId, userId), eq(drafts.cubeId, options.cubeId))
+        : eq(drafts.drafterId, userId),
+    )
     .orderBy(desc(drafts.createdAt))
     .limit(options.limit ?? 500)
     .offset(options.offset ?? 0);
 
   if (rows.length === 0) return [];
 
+  // Counted in the database, human seat only. This used to fetch every pick
+  // row of every listed draft, bots included, to count them here: about eight
+  // rows per counted pick, sent on every load of the draft screen.
   const counts = await db
-    .select({ draftId: draftPicks.draftId, seat: draftPicks.seat, cardId: draftPicks.cardId })
+    .select({ draftId: draftPicks.draftId, n: count() })
     .from(draftPicks)
-    .where(inArray(draftPicks.draftId, rows.map((row) => row.id)));
+    .innerJoin(
+      drafts,
+      and(eq(drafts.id, draftPicks.draftId), eq(draftPicks.seat, drafts.humanSeat)),
+    )
+    .where(inArray(draftPicks.draftId, rows.map((row) => row.id)))
+    .groupBy(draftPicks.draftId);
 
-  const picked = new Map<string, number>();
-  for (const row of rows) picked.set(row.id, 0);
-  for (const pick of counts) {
-    const draft = rows.find((row) => row.id === pick.draftId);
-    if (draft && pick.seat === draft.humanSeat) {
-      picked.set(pick.draftId, (picked.get(pick.draftId) ?? 0) + 1);
-    }
-  }
+  const picked = new Map(counts.map((row) => [row.draftId, Number(row.n)]));
 
   return rows.map((row) => ({
     id: row.id,

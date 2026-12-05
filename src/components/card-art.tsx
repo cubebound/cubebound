@@ -37,6 +37,7 @@ export default function CardArt({
   name,
   className = "",
   loading = "lazy",
+  priority = false,
   turned = false,
 }: {
   /** Already sized by `cardThumb`/`cardFull`. Null renders the name alone. */
@@ -44,6 +45,14 @@ export default function CardArt({
   name: string;
   className?: string;
   loading?: "lazy" | "eager";
+  /**
+   * Art that is on screen when the page opens: fetched at once and ahead of the
+   * rest. Lazy loading defers an image until layout proves it is near the
+   * viewport, which for the first row of a grid is pure delay; the browser then
+   * queues sixty tiles at equal priority. Mark only what the first screen shows,
+   * or the hint means nothing.
+   */
+  priority?: boolean;
   /**
    * Stand a landscape card (a battlefield) upright in a portrait frame.
    *
@@ -95,7 +104,9 @@ export default function CardArt({
           }}
           src={url}
           alt={name}
-          loading={loading}
+          loading={priority ? "eager" : loading}
+          fetchPriority={priority ? "high" : undefined}
+          decoding="async"
           onLoad={() => setReady(true)}
           onError={() => {
             // A plain event handler, so scheduling here is a browser side

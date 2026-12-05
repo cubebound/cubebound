@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 
 import SharedCardArt from "@/components/card-art";
 import { cardThumb } from "@/lib/card-images";
@@ -91,19 +91,26 @@ function Pile({
   label,
   cards,
   onMove,
-  busy,
   actionLabel,
 }: {
   label: string;
   cards: PoolCard[];
   onMove: (card: PoolCard) => void;
-  busy: boolean;
   actionLabel: string;
 }) {
   // Which card is raised. Held in state rather than done with `hover:z-…`
   // because the stacking order is an inline style, and inline styles win over
   // classes — a hover class could never lift a card above its neighbours.
   const [raised, setRaised] = useState<number | null>(null);
+  /**
+   * Whether the tap in progress is a touch on a card that was not raised yet.
+   * A tap fires the emulated hover (raising the card) and then the click, so
+   * on a phone one tap used to move a stacked card before its name could be
+   * read, which the raise exists to show. A touch on a buried card now only
+   * raises it, and a second tap moves it. Recorded on `pointerdown`, which
+   * fires before the emulated hover; mouse and keyboard are unchanged.
+   */
+  const raiseOnly = useRef(false);
 
   return (
     <div className="min-w-0">
@@ -125,13 +132,22 @@ function Pile({
           >
             <button
               type="button"
-              onClick={() => onMove(card)}
+              onPointerDown={(event) => {
+                raiseOnly.current = event.pointerType === "touch" && raised !== index;
+              }}
+              onClick={() => {
+                if (raiseOnly.current) {
+                  raiseOnly.current = false;
+                  setRaised(index);
+                  return;
+                }
+                onMove(card);
+              }}
               onFocus={() => setRaised(index)}
               onBlur={() => setRaised((current) => (current === index ? null : current))}
-              disabled={busy}
               title={`${card.name}: ${actionLabel}`}
               aria-label={`${card.name}, ${actionLabel}`}
-              className="block w-full rounded text-left transition disabled:opacity-50"
+              className="block w-full rounded text-left transition"
             >
               <div
                 className={
@@ -163,9 +179,10 @@ export default function PoolPiles({
   onMove,
 }: {
   cards: PoolCard[];
-  onMove: (card: PoolCard, board: "main" | "side") => Promise<void>;
+  /** Applies on the click (see the optimistic pool in draft-client.tsx), so
+   *  nothing here waits on it or locks the piles while it runs. */
+  onMove: (card: PoolCard, board: "main" | "side") => void;
 }) {
-  const [pending, startTransition] = useTransition();
 
   const board = (which: "main" | "side") => {
     const inBoard = cards.filter((card) => card.board === which);
@@ -217,9 +234,8 @@ export default function PoolPiles({
               key={key}
               label={key}
               cards={data.piles.get(key)!}
-              busy={pending}
               actionLabel={actionLabel}
-              onMove={(card) => startTransition(async () => { await onMove(card, target); })}
+              onMove={(card) => onMove(card, target)}
             />
           ))}
         </div>

@@ -140,12 +140,32 @@ the bots smart; C adds the deck builder.
   name along the top edge, whereas Riftbound puts it around 60% down, so a
   sliver shows cost and art but not the name. That is what makes the hover
   necessary rather than a nicety. Raising is React state, not a `hover:z-…`
-  class, because the stacking order is an inline style and inline styles win. One click is the whole
+  class, because the stacking order is an inline style and inline styles win.
+  **On touch, the first tap on a buried card only raises it**, and a second
+  moves it: a tap fires the emulated hover and the click together, so one tap
+  used to move a card before its name could be read. `pointerdown` records
+  whether the card was raised before the tap; mouse and keyboard are unchanged.
+  One click is the whole
   interaction — a card in the pack goes to the mainboard, a mainboard card goes
   to the sideboard, a sideboard card comes back. The board is stored per pick
   (`draft_picks.board`) and keyed by `(round, pickNumber)` rather than card id,
   so two copies of one card move independently. Saving as a cube keeps the
   split: sidelined cards land in the new cube's sideboard section.
+- **A pick and a board move show on the click.** `draft-client.tsx` keeps the
+  pool in `useOptimistic` (`applyPoolEdit`): a picked card joins the mainboard
+  pile at once, and a pool card changes board at once, rolling back if the
+  action is refused or dropped. **The next pack cannot be shown early**: it
+  depends on what the bots took from packs the client never sees, so the pack
+  stays dimmed under "Bots picking…" until the server answers. The piles no
+  longer lock while a move is in flight, since there is nothing to wait for. An
+  optimistic legend shows its title alone for that moment, because a pack tile
+  carries no `champion`.
+- **What a pick costs on the server is one replay.** `restoreDraftState` reads
+  the dealt cards and the picks in parallel and hands the human picks back, so
+  the page builds the pool from them rather than reading them again, and the
+  draft switcher's list is read alongside the draft, scoped to this cube, with
+  pick counts done by the database (`listDraftsForUser`) rather than by
+  fetching every bot's pick row too.
 - **Card art degrades to the card name.** Images come straight from the source
   CDN and one occasionally fails; a blank tile in a pack you are choosing from
   is the worst place for that, so both the pack tiles and the pool piles fall

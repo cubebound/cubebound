@@ -35,5 +35,33 @@
   of a portrait card's pixels, and `FULL_WIDTH` shrank it below native. In a
   grid tile that long edge renders around 1.4 tile widths, turned or as printed,
   so battlefields looked blurry beside the cards around them. Only `CardTile`
-  passes `landscape` to `cardThumb`/`cardFull`; the detail modal and the hover
-  preview do not, because they draw a battlefield no wider than a portrait card.
+  passes `landscape` to `cardThumb`/`cardFull` for the image it shows; the
+  detail modal's full image and the hover preview do not, because they draw a
+  battlefield no wider than a portrait card. The one other caller is the
+  modal's placeholder layer below, which passes it only to reproduce the tile's
+  URL.
+- **The detail modal's art pane opens on the tile's own image, with the full one
+  painting over it.** `CardDetail` layers `cardThumb(imageThumb ?? imageFull,
+  isLandscape(type))` underneath the `cardFull` image (absolute, `aria-hidden`,
+  `alt=""`). The grid has already loaded that rendition, so the pane has art
+  the instant the box opens instead of sitting blank until the 744px image
+  arrives. **It must stay byte-for-byte the URL `CardTile` requests**, or it is
+  a fresh fetch and shows nothing sooner than the full image would. It matches
+  the five-column-and-up tile only: below five columns the tile asks for
+  `cardFull(source, landscape)` instead, so there the layer is a fresh fetch,
+  though for a portrait card the full image above it is then the cached one.
+- **The first screen of art loads at once; everything else stays lazy.**
+  `CardArt` takes `priority` (`loading="eager"`, `fetchPriority="high"`), and
+  only what is on screen when a page opens sets it: the first 12 tiles of
+  `/cards` (`FIRST_SCREEN_TILES`, two rows at the widest layout), the first 12
+  of a cube's visual view counted across sections, and every card of a draft
+  pack. Lazy loading waits for layout to show an image is near the viewport,
+  which for the first row is pure delay, and the browser then queues sixty
+  tiles at equal priority. Marking more than the first screen spends the hint
+  on nothing. Every card image also decodes off the main thread
+  (`decoding="async"`).
+- **Hovering or focusing a tile starts its full art downloading**
+  (`warmFullArt` in `card-visuals.tsx`), so the detail box usually opens with
+  the sharp image already cached rather than the tile's rendition waiting to be
+  replaced. Once per URL per page, and exactly the `cardFull(imageFull)` URL the
+  box requests; any other width would be a second download of the same card.

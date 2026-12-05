@@ -28,8 +28,10 @@
   Cube Cobra keeps names readable at every width. Squeezing all of them onto
   one row was tried and fails on real data: a cube spanning 18 domain
   combinations left each column ~63px, truncating names to about six
-  characters. The tier is read through `useSyncExternalStore` so the value
-  stays out of render-time state and the server still gets a defined snapshot.
+  characters. **The tiers are CSS breakpoints** (`COLUMN_GRID`: 768 and 1024
+  are exactly `md` and `lg`), not a width read in JavaScript. Read in
+  JavaScript, the server had to guess a width, guessed desktop, and every phone
+  drew six columns and then snapped to three on hydration, on the default view.
   **The widest tier is six because there are six domains:** on desktop they
   share the first row edge to edge, and Colorless and the pair columns wrap
   beneath. In Main those hold a handful of cards, since two-domain cards are
@@ -61,6 +63,10 @@
   that opens, which is where the section and printing controls already live.
   That is why `CubeSections` and `CubeTable` no longer take `onRemoveOne` or
   `busyKey`.
+- **A text-view row is 24px tall on a phone and 20px from `sm` up**
+  (`py-1 sm:py-0.5` on the name button). 20px is under the smallest
+  comfortable touch target, and a mis-tap there opens the wrong card's modal;
+  a pointer does not need the extra height, and density is the view's point.
 - **A text-view row shows its power cost as a count plus one domain dot**
   (`PowerCost` in `src/components/card-visuals.tsx`), right-aligned after the
   name. Power was invisible in both cube views before — it rendered only in the
@@ -99,7 +105,11 @@
   for density, which is its whole point, but "which card is that" then costs a
   click into the modal. `CardHoverPreview` gives the picture back without
   giving up the density, and keyboard focus shows it too, anchored to the row
-  since there is no cursor. It is positioned `fixed`, not absolute: the columns
+  since there is no cursor. **Its position lives in a small store inside
+  `useCardPreview`, not in the caller's state**: it changes on every mouse
+  move, and as state in the cube table it re-rendered the whole table per
+  pixel, regrouping every column of a 500-card Main to move one image, so the
+  preview lagged and the page janked. Only `CardHoverPreview` subscribes. It is positioned `fixed`, not absolute: the columns
   and cost cells it floats over have their own overflow and stacking contexts
   and would clip it. Near the right edge it flips to the other side of the
   cursor and it is clamped vertically, so a row at the bottom of a long cube
@@ -110,6 +120,14 @@
   that scale entirely. Both views order domains through `compareColumns` in
   `src/lib/domain-columns.ts`, which is shared precisely so "sorted by colour"
   cannot come to mean two different things.
+- **Opening a card's box re-renders only the box.** The selection is state in
+  `CubeSections`, so the sections themselves are a memoised `SectionsBody`
+  taking the rows, the view, the density and a stable `onOpen`. Rendered
+  inline, every open and close redrew every tile of the cube (about 500 on a
+  big visual view) to draw one modal. In the visual view each section also
+  carries `content-visibility: auto`, so sections far off screen skip layout
+  and paint until scrolled near; `contain-intrinsic-size: auto` remembers
+  each one's drawn height so the scrollbar does not jump.
 - The visual view carries a floating **Back to top** button, since image tiles
   make for a very long page. It appears only past 600px of scroll and sits
   above the editor's Edit button; both are bottom-right, and stacking
@@ -117,7 +135,14 @@
 - View resolution is `?view=` first, then the
   `cubebound.cube-view2` cookie, then **text**; the toggle writes both, so a shared
   link shows what the sender saw while a personal preference follows you between
-  cubes. See `src/lib/cube-view.ts`. Text is the default because the first
+  cubes. **Switching is client state and costs no request.** Both views lay out
+  the same rows the server already sent, so `CubeViewProvider`
+  (`src/components/cube-view-context.tsx`) holds the choice, `CubeSections`
+  reads it ahead of its `view` prop, and the toggle writes the cookie and the
+  URL (`history.replaceState`, which Next keeps its router in step with). It
+  used to `router.push`, spending a full render of a dynamic route on what the
+  browser already had. The density select shows through `VisualOnly` for the
+  same reason. See `src/lib/cube-view.ts`. Text is the default because the first
   question about a cube is what's *in* it, and the list answers that on one
   screen — 360 image tiles is several screens of scrolling and a few megabytes
   before you can tell.
@@ -126,11 +151,10 @@
   the default from visual to text changed nothing for anyone who had ever
   touched the toggle — which is everyone who uses the site. `…-view2` retires
   those pins once; the next explicit choice re-pins under the new name.
-- **The visual view's density is a cookie and never a URL param**, which is the
-  opposite of `?view=` and for a reason worth keeping straight. The view toggle
-  selects what the *server* renders, so it belongs in a link. The column count
-  is only a CSS class on a list the server has already sent, so a param would
-  spend a round trip on a dynamic route to change a class. `cubebound.cards-per-row`
+- **The visual view's density is a cookie and never a URL param**, the
+  opposite of `?view=`. The view is part of what a shared link means, so it
+  goes in the URL; the column count is the reader's preference, so it does not.
+  Both change on the client without a round trip. `cubebound.cards-per-row`
   holds 4, 6, 8 or 10 — the select offers exactly those, so its option list and
   this cookie's valid values are the same array; the server reads it into the props and
   `CardsPerRowProvider` holds it as client state so a click re-lays-out on its

@@ -15,8 +15,26 @@
   tab row; they are reached from links inside the edit panel and by URL.
   **Both routes must keep working**: `check:cube-ownership` and
   `check:browse-grid` navigate straight to `?mode=browse`.
-- **Tab links are built from `CUBE_TABS.map`, so `modeLink`/`tabLink` set `key`
-  on the element they return.** Missing it is a React warning rather than a
+- **Switching tabs is client state and costs no request.** Every tab is built
+  from data the page reads anyway, so on any of the five both pages render all
+  of them and `CubeTabRow` / `CubeTabPanel` (`src/components/cube-tab-switch.tsx`)
+  pick which shows. A tab click used to be a full render of a dynamic route,
+  re-reading the cube, the viewer, every card and the follow state to show the
+  same cards under another heading. **The URL stays the source of truth**: a
+  click `pushState`s the tab's URL, the active tab is read back through
+  `useSearchParams`, so Back and Forward move between tabs, a copied link opens
+  on its tab, and an action's revalidation re-renders for the tab you are on.
+  **Panels are hidden, not unmounted**, so returning to a 500-tile Mainboard
+  redraws nothing and a half-written primer survives a look at Analytics. The
+  price is that every visit reads the change log (one capped, indexed query in
+  the round it already makes) and, in the editor, the printings for the
+  maybeboard as well as the cube. The edit panel reads its board from the
+  active tab (`useCubeTab`) rather than a prop, so it still opens on the board
+  you are looking at. From `browse` and `import` the tab links stay ordinary
+  navigations, because those modes replace the panels rather than sit beside
+  them.
+- **Tab links are built from `CUBE_TABS.map`, so `CubeTabRow` sets `key` on
+  each.** Missing it is a React warning rather than a
   crash, and the way that surfaced is worth knowing: in dev it makes Next POST
   to `/__nextjs_original-stack-frames`, which `check:cube-ownership` then
   captures instead of the Add server action, and the check fails with
@@ -30,7 +48,8 @@
   filter/grid browser **in place of** the cube list; `?mode=maybeboard`,
   `?mode=primer`, `?mode=analytics` and `?mode=log` are the other four tabs, and
   `?mode=import` is the bulk importer. Browse mode is only rendered when active,
-  so the unfiltered card query isn't paid for on every editor load.
+  so the unfiltered card query isn't paid for on every editor load; the five
+  tabs, by contrast, all render together (above).
 - **There is no "Browse cards" tab, deliberately.** Browse is the heaviest read
   on the site, and leading with it is what turned a run of edits into a run of
   round trips. Its slot in the tab row is the Edit trigger; browse is still
@@ -102,8 +121,10 @@
   as before. None of this relies on Vercel's Skew Protection, which would
   prevent the error at the platform.
 - **It has two type-aheads and only one of them touches the database.** Add
-  searches the whole card pool through `quickSearchAction` (two round trips per
-  debounced keystroke); a failed search shows the panel's error line, where an
+  searches the whole card pool through `quickSearchAction`, which runs the
+  search alongside the ownership gate rather than after it, so a debounced
+  keystroke costs one round trip in sequence and the rows are discarded if the
+  gate refuses; a failed search shows the panel's error line, where an
   `{ error }` used to read as no results. Remove/Replace searches **the cube's own contents**,
   which the page has already loaded to render the list, so it is passed down as
   a prop and filtered client-side for **no query at all**. The remove picker
@@ -177,7 +198,9 @@
   http/https/mailto. `npm run check:primer-safety` renders hostile markdown
   through the real component and fails if anything executable survives — run it
   after touching that component. The public cube view renders the primer with
-  the same component.
+  the same component. The editor's live preview reads the draft through
+  `useDeferredValue`, so parsing a long primer on every change never makes the
+  textarea lag behind the keyboard.
 - **The primer editor has a formatting toolbar, and it is a toolbar rather than
   a WYSIWYG editor.** The primer is stored as markdown and rendered with
   `rehype-sanitize` and no `rehype-raw`, so a rich-text surface would have to
@@ -217,6 +240,16 @@
   slot, add one to the target — and both merge into whatever is already there
   rather than dropping the copy being moved. Never write an action that moves a
   whole row when the UI is showing individual copies.
+- **Moving and removing a copy from the detail modal show on the click.**
+  `cube-contents.tsx` keeps the rows in `useOptimistic` and applies the same
+  take-one-add-one rule as the action (`applyEdit`), so the list and the modal
+  change before the editor re-renders; a refused or dropped request rolls back
+  when its transition ends, and the modal's fallback lookup in
+  `cube-sections.tsx` finds the card where it really is. **Switching printing
+  still waits**: the new printing's name and art are not on the client, so an
+  optimistic swap would show the old art under the new id. A new per-copy
+  control belongs in `applyEdit` only if its result is fully known from the row
+  on screen.
 - The text view labels rows with their printing id only when a card sits in one
   section under more than one printing (`ambiguousBaseIds`); otherwise the
   names alone are unambiguous and the ids are noise.

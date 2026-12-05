@@ -111,6 +111,10 @@
 - **Sorting is `?sort=` over set, played ("Most played", see below), name,
   energy, type and rarity.** `CARD_SORTS` order is the dropdown's order, and
   "Most played" sits second because at the bottom of the list nobody found it.
+  **The dropdown carries a visible "Sort" label inside its box.** Bare, "Most
+  played" sat among the filters and read as one, as if it narrowed the results
+  to popular cards, which was the only reading on offer once the controls
+  stacked on a phone.
   **`/cards` opens on most played** (`DEFAULT_CARD_SORT`): someone browsing
   cards is usually choosing what to cube, and "what does everyone run" is the
   most useful first screen. **The editor's browse view stays on set order**,
@@ -167,6 +171,14 @@
   fixed width regardless of selection, the second row's wrap points at narrower
   viewports no longer depend on the filters either, which is the property that
   matters: a filter change must never change the layout.
+- **The controls show what the reader just chose, not what the server last
+  rendered.** `CardFilterBar` reads its filters through `useOptimistic` over
+  the `active` prop and sets them inside the navigation's transition, so a
+  ticked box is ticked on the click rather than when the results arrive, which
+  read as a click that had not registered. It also fixed a lost click: two
+  quick changes used to build the second URL from the stale server value,
+  dropping the first. The result count says "Searching…" while the page is in
+  flight.
 - Filter navigation must not throw away the reader's scroll position. `scroll: false` alone is not enough — the router still pulls the viewport to the top of the refreshed segment — so `CardFilterBar` captures `window.scrollY` before navigating and reapplies it when the transition settles.
 
 ## How often a card is cubed, on screen
@@ -281,15 +293,23 @@ only how those numbers reach a page.
 Outside the editor, the detail box on `/cards` and on a card page carries
 `AddToCube` (`src/components/add-to-cube.tsx`) as its `footer`: "Add to {cube}
 · Change" and an Add button, for a signed-in owner. Signed out, it renders
-nothing.
+nothing and sends no request.
 
-- **The target is resolved when the box opens, in one request, not when the
-  page renders.** `addTargetAction` answers `signedOut`, or the target cube and
-  how many copies of the card it holds, counted across printings by `base_id`.
-  The root layout already verifies the viewer for the nav, so deciding at render
-  time would be a second auth call on every `/cards` load for a control most
-  visitors never touch. With no session cookie the signed-out answer costs no
-  network call.
+- **Whether to show the control is decided at render; which cube it targets is
+  resolved when the box opens.** Both pages read `loadViewer()` in their
+  existing `Promise.all` and pass `signedIn` down through `CardGrid` /
+  `PairingTable`. That costs nothing, because the nav already asked in the same
+  request (see [page-speed.md](page-speed.md)). The target stays lazy:
+  `addTargetAction` answers with the target cube and how many copies of the
+  card it holds, counted across printings by `base_id`, in one request on open,
+  because most visitors never touch the control. The split exists because the
+  first version decided everything on open and rendered nothing while it
+  waited, so the control's two rows arrived about a second later and the box,
+  which is vertically centred, visibly jumped. **Every signed-in state
+  (loading, failed, no cube, ready) renders the same two rows** (`Rows`: a
+  `min-h-9` row and a `min-h-4` hint line), loading as "Add to" with a
+  skeleton and a disabled Add, so the box keeps its height and position from
+  open to resolution. A new state must keep that shape.
 - **The default is the cube the reader last had open, and the server decides
   whether that still counts.** The editor page renders `RememberCube`, which
   writes the cube id to `localStorage` (`cubebound:last-cube`); choosing or
@@ -303,6 +323,11 @@ nothing.
   waits to be asked; `cubeCopiesAction` re-reads the count after a switch.
   `listCubeChoices` is deliberately not `searchCubes`: a picker shows no card
   count and no cover, and those are what that query costs.
+- **Add counts the copy and says "Added" on the click**, then confirms with
+  the server; a refusal or a dropped request takes the copy back off and shows
+  why. Waiting on the action's auth, ownership, insert and change log before
+  answering was pure delay for one row whose outcome the reader can see. The
+  button stays live, since each press is its own copy.
 - **The add itself is the editor's `addCardAction`**, so this is one more add
   path under the guards [cube-editor.md](cube-editor.md) describes rather than a
   new one: ownership, suspension, the token refusal, the default section and the

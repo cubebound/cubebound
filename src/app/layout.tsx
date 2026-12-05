@@ -28,7 +28,7 @@ import NavLinks from "./nav-links";
  *
  * Geist Mono stays. Mono appears in three places — the error digest, the cube
  * URL on Settings, and `.primer code` — and swapping it would be churn for no
- * visible gain.
+ * visible gain. It is not preloaded, for the same reason it is rare.
  */
 /**
  * The numeric id of the @cubeboundgg X account, which is what the footer's
@@ -52,6 +52,9 @@ const spaceGrotesk = Space_Grotesk({
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  // Not preloaded: it is used in three places nobody reaches on a first view,
+  // so preloading it put a font download ahead of the page on every route.
+  preload: false,
 });
 
 /**

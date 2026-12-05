@@ -52,6 +52,12 @@
   because metadata is generated before the layout's `notFound()` is reached.
   `check:discovery` asserts the **status** rather than the body, since the
   boundary makes a soft 404 the silent default.
+- **`/cards` keeps its `loading.tsx` inside the `(browser)` route group**, not
+  in `src/app/cards/`. There it would also sit above `cards/[type]/[slug]/layout.tsx`
+  and commit a 200 before that layout could 404 an unknown card page, the
+  trap above. The group scopes the boundary to the browser alone, the way
+  `(public)` does for a cube page. A new route under `/cards` gets its own
+  boundary, never one in the segment root.
 - **`/` deliberately has no `loading.tsx`, and streams through a `<Suspense>`
   per section instead.** It reads data, so by the root `CLAUDE.md`'s rule it
   would otherwise want one, but a loading boundary commits HTTP 200 as soon

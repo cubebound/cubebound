@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import { cardThumb } from "@/lib/card-images";
 import { aspectRatio, isLandscape } from "@/lib/riftbound";
@@ -32,33 +32,57 @@ const GAP = 16;
  * Positioned `fixed` rather than absolute: the piles and columns it hovers over
  * have their own overflow and stacking contexts, and an absolutely positioned
  * preview gets clipped by them.
+ *
+ * **The position lives in a store, not in the caller's state.** It changes on
+ * every mouse move, and held as state in the list that renders the rows it
+ * re-rendered that whole list per pixel: the cube table regrouped every column
+ * and rebuilt every row of a 500-card Main to move one floating image, and the
+ * preview lagged behind the cursor. Now only `CardHoverPreview` subscribes, so
+ * a move re-renders the preview and nothing else.
+ *
+ * `show`, `showAt` and `hide` are stable for the caller's lifetime, so a
+ * caller can put `hide` in an effect's dependencies. A list that vanishes
+ * under the cursor (picked from, or closed by Escape) never fires
+ * `mouseleave` on the row it removed, so the preview would hang there until
+ * some other hover replaced it; clearing it on unmount is the fix.
  */
 export function useCardPreview() {
-  const [target, setTarget] = useState<PreviewTarget | null>(null);
-
-  // All three are memoised so a caller can put `hide` in an effect's
-  // dependencies. A list that vanishes under the cursor — picked from, or
-  // closed by Escape — never fires `mouseleave` on the row it removed, so the
-  // preview would hang there until some other hover replaced it. Clearing it
-  // on unmount is the fix, and that needs a stable reference to depend on.
-  const show = useCallback(
-    (card: PreviewCard, event: { clientX: number; clientY: number }) =>
-      setTarget({ card, x: event.clientX, y: event.clientY }),
-    [],
-  );
-
-  /** For keyboard focus, which has no cursor: anchor to the element instead. */
-  const showAt = useCallback((card: PreviewCard, element: HTMLElement) => {
-    const rect = element.getBoundingClientRect();
-    setTarget({ card, x: rect.right, y: rect.top + rect.height / 2 });
-  }, []);
-
-  const hide = useCallback(() => setTarget(null), []);
-
-  return { target, show, showAt, hide };
+  const [preview] = useState(() => {
+    let target: PreviewTarget | null = null;
+    const listeners = new Set<() => void>();
+    const set = (next: PreviewTarget | null) => {
+      target = next;
+      for (const listener of listeners) listener();
+    };
+    return {
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      get: () => target,
+      show: (card: PreviewCard, event: { clientX: number; clientY: number }) =>
+        set({ card, x: event.clientX, y: event.clientY }),
+      /** For keyboard focus, which has no cursor: anchor to the element instead. */
+      showAt: (card: PreviewCard, element: HTMLElement) => {
+        const rect = element.getBoundingClientRect();
+        set({ card, x: rect.right, y: rect.top + rect.height / 2 });
+      },
+      hide: () => {
+        if (target) set(null);
+      },
+    };
+  });
+  return preview;
 }
 
-export default function CardHoverPreview({ target }: { target: PreviewTarget | null }) {
+const noTarget = () => null;
+
+export default function CardHoverPreview({
+  preview,
+}: {
+  preview: ReturnType<typeof useCardPreview>;
+}) {
+  const target = useSyncExternalStore(preview.subscribe, preview.get, noTarget);
   if (!target) return null;
 
   const { card, x, y } = target;

@@ -56,6 +56,8 @@
   `/welcome` username field is that case: its prefix and input take one
   `focus-within:` ring on the wrapper and the input opts out of its own, because
   the global ring around the input alone left the prefix looking outside the box.
+  The card filter bar's **Sort** box is the same case, with
+  `has-[:focus-visible]:` on the wrapper so a mouse click still paints nothing.
 - **One cursor rule in `globals.css` gives every button a pointer**, next to
   that focus rule and there for the same reason. **Tailwind v4's Preflight
   leaves `<button>` on the browser default of `cursor: default`; v3 set
@@ -88,7 +90,9 @@
   in one rule, so the site's ~40 headings cannot drift apart and no heading
   needs its own `tracking-tight`. Inter carries the dense card tables on
   purpose: character at 12–14px is noise. Geist Mono stays for the error
-  digest, the cube URL on Settings and `.primer code`.
+  digest, the cube URL on Settings and `.primer code`, and is **not
+  preloaded** (`preload: false`): those are rarely on a first view, so a
+  preload put a font download ahead of every page for nothing.
 - **Dark is the default, and the theme is a cookie, not a media query.** The
   card art is dark-bordered on a dark frame, so a light page puts a bright
   margin around every image. `resolveTheme` in `src/lib/theme.ts` falls back to

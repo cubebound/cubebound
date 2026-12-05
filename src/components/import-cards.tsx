@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -235,9 +236,9 @@ export default function ImportCards({
       {done !== null && target.kind === "cube" && (
         <p role="status" className="text-sm text-green-700 dark:text-green-400">
           Imported {done} {done === 1 ? "copy" : "copies"}.{" "}
-          <a href={target.editorPath} className="underline underline-offset-2">
+          <Link href={target.editorPath} className="underline underline-offset-2">
             Back to the cube
-          </a>
+          </Link>
         </p>
       )}
 

@@ -146,7 +146,10 @@
 - **Every cube mutation goes through `requireOwnedCube` in
   `src/app/cube/actions.ts`.** Pages decide only what to render; the server
   re-checks ownership on each write. Non-owners get "not found" rather than
-  "forbidden" so private cube ids can't be probed. `npm run check:cube-ownership`
+  "forbidden" so private cube ids can't be probed. It reads the session and
+  the cube **in parallel**, since neither depends on the other and every editor
+  write waits on both; nothing about the cube leaves it until both checks pass,
+  so a signed-out caller learns no more than before. `npm run check:cube-ownership`
   replays a captured Add request under a different session to prove it, and
   fails the build if a new action skips the gate.
 - Slugs come from the name once and never change on rename — they are shared

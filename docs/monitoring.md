@@ -10,7 +10,10 @@
   exception to the `NEXT_PUBLIC_` rule in the root [CLAUDE.md](../CLAUDE.md). An auth
   token is not, and must never carry that prefix.
   Session replay is off deliberately: replays record the DOM, which here
-  includes other people's unlisted cube names. Traces sample at 10% (except on
+  includes other people's unlisted cube names. Its recorder code is also
+  left out of the browser bundle, with the SDK's debug logging
+  (`bundleSizeOptimizations` in `next.config.ts`), so visitors do not
+  download what never runs; turning replay on means removing those flags. Traces sample at 10% (except on
   edge, where they are off, see below) to protect
   the free-tier quota — that rate is the dial to turn down first if quota gets
   tight, since a plain page load already sends session envelopes.

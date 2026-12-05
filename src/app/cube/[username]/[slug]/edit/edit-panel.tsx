@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useCubeTab } from "@/components/cube-tab-switch";
 import {
   quickSearchAction,
   saveCubeEditsAction,
@@ -119,22 +120,22 @@ const BOARD_LABELS: Record<EditBoard, string> = {
 
 export default function EditPanel({
   cubeId,
-  contents,
+  boards,
   browsePath,
   importPath,
-  board,
 }: {
   cubeId: string;
-  contents: HeldCard[];
+  /** Each board's cards. The panel works on the one whose tab is showing. */
+  boards: Record<EditBoard, HeldCard[]>;
   browsePath: string;
   importPath: string;
-  /**
-   * Which board this tab is showing, so the panel opens on it. Editing from the
-   * Maybeboard tab and having it default to Mainboard would file cards into a
-   * section you are not looking at.
-   */
-  board: EditBoard;
 }) {
+  // Which board this tab is showing, so the panel opens on it. Editing from the
+  // Maybeboard tab and having it default to Mainboard would file cards into a
+  // section you are not looking at. Read from the tab rather than a prop,
+  // because tabs switch on the client (cube-tab-switch.tsx).
+  const board: EditBoard = useCubeTab() === "maybeboard" ? "maybeboard" : "mainboard";
+  const contents = boards[board];
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<StagedRow[]>([]);
   const [scrolled, setScrolled] = useState(false);
@@ -544,7 +545,7 @@ function PanelBody({
     <>
       {/* Rendered once for the whole panel, and `fixed`, so the drawer's own
           overflow cannot clip it. */}
-      <CardHoverPreview target={preview.target} />
+      <CardHoverPreview preview={preview} />
 
       <header className="flex items-center gap-2 border-b border-line px-4 py-3">
         <h2 className="text-base font-semibold">Edit</h2>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { memo, useCallback, useState, type ReactNode } from "react";
 
 import BackToTop from "@/components/back-to-top";
 import { CARD_GRID_CLASS, CardDetail, CardTile } from "@/components/card-visuals";
+import { useCubeView } from "@/components/cube-view-context";
 import { useCardsPerRow } from "@/components/cards-per-row";
 import { cardGrid, landscapeCardGrid } from "@/lib/ui";
 import CubeTable from "@/components/cube-table";
@@ -19,6 +20,8 @@ import {
   type CubeSection,
 } from "@/lib/riftbound";
 
+const rowKey = (card: CubeCardRow) => `${card.baseId}|${card.id}|${card.section}`;
+
 /**
  * A cube's cards, grouped by section and rendered in the chosen view.
  *
@@ -32,7 +35,7 @@ import {
  */
 export default function CubeSections({
   cards,
-  view,
+  view: serverView,
   emptyMessage = "No cards yet.",
   detailFooter,
   sections = CUBE_LIST_SECTIONS,
@@ -62,11 +65,14 @@ export default function CubeSections({
   // the toolbar, several components away. Undefined outside a provider, which
   // is what keeps every other card grid on the responsive default.
   const perRow = useCardsPerRow();
+  // The toolbar's choice when there is one (instant, see cube-view-context.tsx),
+  // else the view the server resolved.
+  const view = useCubeView()?.view ?? serverView;
   // Track the selection by key, not by row: after an edit the page revalidates
   // and hands us new row objects, and a held reference would show stale data.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const close = useCallback(() => setSelectedKey(null), []);
-  const rowKey = (card: CubeCardRow) => `${card.baseId}|${card.id}|${card.section}`;
+  const open = useCallback((card: CubeCardRow) => setSelectedKey(rowKey(card)), []);
 
   /**
    * Resolves the open card against the current rows.
@@ -96,13 +102,69 @@ export default function CubeSections({
     );
   }
 
+  return (
+    <>
+      <SectionsBody
+        cards={cards}
+        view={view}
+        perRow={perRow}
+        sections={sections}
+        onOpen={open}
+      />
+
+      {/* Image tiles make for a very long page; the text view is compact
+          enough not to need it. */}
+      {view === "visual" && <BackToTop />}
+
+      {selected && (
+        <CardDetail
+          card={selected}
+          onClose={close}
+          popularity={popularity[selected.id]}
+          footer={detailFooter?.(selected, (next) =>
+            setSelectedKey(
+              `${selected.baseId}|${next.id ?? selected.id}|${next.section ?? selected.section}`,
+            ),
+          )}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * The sections themselves, memoised apart from the selection.
+ *
+ * Opening a card's box sets state in `CubeSections`, and with the sections
+ * rendered inline that re-rendered every tile in the cube (about 500 on a big
+ * visual view) to draw one modal. Here they depend only on the rows, the view,
+ * the density and a stable `onOpen`, so opening and closing the box leaves
+ * them alone.
+ */
+const SectionsBody = memo(function SectionsBody({
+  cards,
+  view,
+  perRow,
+  sections,
+  onOpen,
+}: {
+  cards: CubeCardRow[];
+  view: CubeView;
+  perRow: ReturnType<typeof useCardsPerRow>;
+  sections: readonly CubeSection[];
+  onOpen: (card: CubeCardRow) => void;
+}) {
+  // The first screen of tiles, counted across sections in render order, loads
+  // at once and ahead of the rest (see CardArt's `priority`). A local counter,
+  // so every render starts again from zero.
+  let firstScreen = 12;
+
   const bySection = new Map<CubeSection, CubeCardRow[]>();
   for (const section of sections) bySection.set(section, []);
   for (const card of cards) bySection.get(card.section)?.push(card);
 
   return (
-    <>
-      <div className="space-y-8">
+    <div className="space-y-8">
         {sections.map((section) => {
           const inSection = bySection.get(section) ?? [];
           if (inSection.length === 0) return null;
@@ -113,7 +175,17 @@ export default function CubeSections({
           const allLandscape = inSection.every((card) => isLandscape(card.type));
           const grid = allLandscape ? landscapeCardGrid : cardGrid;
           return (
-            <section key={section}>
+            <section
+              key={section}
+              // A long visual view skips layout and paint for sections far
+              // off screen until they scroll near; `auto` remembers each
+              // section's real height once drawn, so the scrollbar settles.
+              style={
+                view === "visual"
+                  ? { contentVisibility: "auto", containIntrinsicSize: "auto 1200px" }
+                  : undefined
+              }
+            >
               <h3 className="mb-3 text-sm font-semibold uppercase tracking-wide text-subtle">
                 {CUBE_SECTION_LABELS[section]}
                 <span className="ml-2 font-normal tabular-nums">
@@ -123,7 +195,7 @@ export default function CubeSections({
               {view === "text" ? (
                 <CubeTable
                   cards={inSection}
-                  onSelect={(card) => setSelectedKey(rowKey(card))}
+                  onSelect={onOpen}
                   // Only main mixes card types; the rest are single-type.
                   groupByType={section === "main"}
                 />
@@ -149,7 +221,8 @@ export default function CubeSections({
                       printedShape={allLandscape}
                       showPrintingCount={false}
                       wide={perRow !== undefined && perRow <= 4}
-                      onOpen={() => setSelectedKey(rowKey(copy.card))}
+                      priority={firstScreen-- > 0}
+                      onOpen={() => onOpen(copy.card)}
                     />
                   ))}
                 </ul>
@@ -158,23 +231,5 @@ export default function CubeSections({
           );
         })}
       </div>
-
-      {/* Image tiles make for a very long page; the text view is compact
-          enough not to need it. */}
-      {view === "visual" && <BackToTop />}
-
-      {selected && (
-        <CardDetail
-          card={selected}
-          onClose={close}
-          popularity={popularity[selected.id]}
-          footer={detailFooter?.(selected, (next) =>
-            setSelectedKey(
-              `${selected.baseId}|${next.id ?? selected.id}|${next.section ?? selected.section}`,
-            ),
-          )}
-        />
-      )}
-    </>
   );
-}
+});
