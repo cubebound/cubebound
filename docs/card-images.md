@@ -60,3 +60,8 @@
   tiles at equal priority. Marking more than the first screen spends the hint
   on nothing. Every card image also decodes off the main thread
   (`decoding="async"`).
+- **Hovering or focusing a tile starts its full art downloading**
+  (`warmFullArt` in `card-visuals.tsx`), so the detail box usually opens with
+  the sharp image already cached rather than the tile's rendition waiting to be
+  replaced. Once per URL per page, and exactly the `cardFull(imageFull)` URL the
+  box requests; any other width would be a second download of the same card.

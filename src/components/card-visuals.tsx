@@ -433,6 +433,23 @@ export function CardDetail({
   );
 }
 
+/**
+ * Starts the detail box's full-size art downloading when a tile is about to be
+ * opened. Hover and focus come a few hundred milliseconds before the click, and
+ * the box then finds the image already in the browser cache rather than
+ * painting the small one and waiting. Once per URL per page, and only the
+ * exact URL `CardDetail` asks for, or it would be a second download.
+ */
+const warmed = new Set<string>();
+function warmFullArt(card: BrowseCard): void {
+  const url = cardFull(card.imageFull);
+  if (!url || warmed.has(url)) return;
+  warmed.add(url);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = url;
+}
+
 export function CardTile({
   card,
   onOpen,
@@ -497,6 +514,8 @@ export function CardTile({
     <li className="self-start">
       <button
         onClick={onOpen}
+        onPointerEnter={() => warmFullArt(card)}
+        onFocus={() => warmFullArt(card)}
         className="group block w-full text-left"
         aria-label={`View ${card.name}`}
       >

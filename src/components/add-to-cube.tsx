@@ -101,7 +101,6 @@ function AddToCubeControl({ cardId }: { cardId: string }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -200,24 +199,30 @@ function AddToCubeControl({ cardId }: { cardId: string }) {
     });
   };
 
+  /**
+   * Counts the copy and says so on the click, then confirms with the server.
+   * An add is one row the reader can see the outcome of, so waiting on the
+   * action's auth, ownership, insert and change log before saying "Added" was
+   * pure delay. A refusal or a dropped request takes the copy back off and
+   * shows why. Add stays clickable: each press is its own copy, which is what
+   * the count already says.
+   */
   const add = () => {
     if (!target) return;
-    setMessage(null);
     setError(null);
-    setAdding(true);
-    startTransition(async () => {
-      try {
-        const result = await addCardAction(target.id, cardId);
-        if (result.error) return setError(result.error);
-        setCopies((n) => n + 1);
-        setMessage(`Added to ${target.name}.`);
-        rememberCube(target.id);
-      } catch {
-        setError(LOST);
-      } finally {
-        setAdding(false);
-      }
-    });
+    setCopies((n) => n + 1);
+    setMessage(`Added to ${target.name}.`);
+    rememberCube(target.id);
+    const undo = (why: string) => {
+      setCopies((n) => Math.max(0, n - 1));
+      setMessage(null);
+      setError(why);
+    };
+    addCardAction(target.id, cardId)
+      .then((result) => {
+        if (result.error) undo(result.error);
+      })
+      .catch(() => undo(LOST));
   };
 
   return (
@@ -260,7 +265,7 @@ function AddToCubeControl({ cardId }: { cardId: string }) {
           disabled={pending || !target}
           className={`${btn.primarySm} ml-auto`}
         >
-          {adding ? "Adding…" : "Add"}
+          Add
         </button>
         </>
       }

@@ -319,6 +319,11 @@ nothing and sends no request.
   waits to be asked; `cubeCopiesAction` re-reads the count after a switch.
   `listCubeChoices` is deliberately not `searchCubes`: a picker shows no card
   count and no cover, and those are what that query costs.
+- **Add counts the copy and says "Added" on the click**, then confirms with
+  the server; a refusal or a dropped request takes the copy back off and shows
+  why. Waiting on the action's auth, ownership, insert and change log before
+  answering was pure delay for one row whose outcome the reader can see. The
+  button stays live, since each press is its own copy.
 - **The add itself is the editor's `addCardAction`**, so this is one more add
   path under the guards [cube-editor.md](cube-editor.md) describes rather than a
   new one: ownership, suspension, the token refusal, the default section and the
