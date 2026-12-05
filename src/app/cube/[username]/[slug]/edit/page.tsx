@@ -15,8 +15,9 @@ import {
   getCubeCards,
   getCubeHoldingsForBases,
   listCubeChanges,
+  type CubeCardRow,
 } from "@/db/queries/cubes";
-import { btn, panelEmpty, tab as tabStyle } from "@/lib/ui";
+import { btn, panelEmpty } from "@/lib/ui";
 import { getPrintingsForBases } from "@/db/queries/cards";
 import { RememberCube } from "@/components/add-to-cube";
 import { popularityForCards } from "@/lib/card-popularity";
@@ -31,13 +32,8 @@ import {
 } from "@/lib/riftbound";
 import { CUBE_VIEW_COOKIE, resolveCubeView } from "@/lib/cube-view";
 import { CARDS_PER_ROW_COOKIE, resolveCardsPerRow } from "@/lib/cards-per-row";
-import {
-  CUBE_TAB_LABELS,
-  CUBE_TABS,
-  DEFAULT_CUBE_TAB,
-  resolveCubeTab,
-  tabShowsCards,
-} from "@/lib/cube-tabs";
+import { CubeTabPanel, CubeTabProvider, CubeTabRow } from "@/components/cube-tab-switch";
+import { CARD_TABS } from "@/lib/cube-tabs";
 import { countCopies } from "@/lib/cube-cards";
 import { resolveSiteUrl } from "@/lib/site-url";
 
@@ -97,19 +93,15 @@ export default async function EditCubePage({
   // scripts navigate straight to them. Everything else is one of the five tabs.
   const browsing = mode === "browse";
   const importing = mode === "import";
-  const tab = browsing || importing ? null : resolveCubeTab(mode);
-  const writingPrimer = tab === "primer";
-  const viewingLog = tab === "log";
-  const onMaybeboard = tab === "maybeboard";
-  const onAnalytics = tab === "analytics";
+  // On any of the five tabs, all five render at once and switch on the client
+  // (cube-tab-switch.tsx), so the data below is read for all of them. Browse
+  // and import replace the tabs and read only their own.
+  const onTabs = !browsing && !importing;
   const view = resolveCubeView(query.view, cookieStore.get(CUBE_VIEW_COOKIE)?.value);
   const perRow = resolveCardsPerRow(cookieStore.get(CARDS_PER_ROW_COOKIE)?.value);
 
   // Which mode renders what, decided before the fetch rather than after it.
-  // Every mode used to read the whole cube's quantities and every printing of
-  // every card in it — on a 500-card cube that is a thousand-odd wide rows,
-  // paid for while showing the change log, which uses neither.
-  const editing = tab === "cube";
+  // Browse and import read neither the printings nor the log.
 
   // Mode-specific data joins this round rather than waiting for the cube's
   // cards, which it does not depend on — the browse grid and the change log
@@ -118,13 +110,13 @@ export default async function EditCubePage({
     getCubeCards(cube.id),
     // Only rendered in browse mode, so don't pay for it in the default view.
     browsing ? Promise.all([getFilterOptions(), searchCards(filters)]) : null,
-    viewingLog ? listCubeChanges(cube.id) : [],
+    onTabs ? listCubeChanges(cube.id) : [],
     // The owner's only readout of who is watching the cube, now that the public
     // page redirects them here. `null` because following your own cube is not a
     // thing — only the count is wanted.
     getFollowState(cube.id, null),
-    // Only the three modes with a card modal to put a line in.
-    browsing || editing || onMaybeboard ? loadCardPopularityIfAvailable() : null,
+    // Every mode but import has a card modal to put a line in.
+    importing ? null : loadCardPopularityIfAvailable(),
   ]);
   // The maybeboard is a shortlist, not part of the cube, so it neither shows
   // in the cube list nor counts toward the size.
@@ -148,10 +140,7 @@ export default async function EditCubePage({
   // a base has a single printing, so those rows never changed anything visible.
   // `printingCount` rides along on getCubeCards, so knowing which qualify costs
   // nothing, and an empty list short-circuits without a query.
-  const rendered = onMaybeboard ? maybeboard : editing ? contents : [];
-  // Analytics is pure over the cards already loaded, so it adds no query — but
-  // it must not look like the cube tab, or it would pull every printing to
-  // render a bar chart.
+  const rendered = onTabs ? allContents : [];
   const switchableBases = [
     ...new Set(rendered.filter((card) => card.printingCount > 1).map((card) => card.baseId)),
   ];
@@ -173,23 +162,10 @@ export default async function EditCubePage({
     (printingsByBase[printing.baseId] ??= []).push(printing);
   }
 
-  // `key` lives here rather than at the call site because these are rendered
-  // from CUBE_TABS.map, and the returned element *is* the array item.
-  const modeLink = (label: string, href: string, active: boolean) => (
-    <Link
-      key={href}
-      href={href}
-      scroll={false}
-      aria-current={active ? "page" : undefined}
-      className={active ? tabStyle.active : tabStyle.inactive}
-    >
-      {label}
-    </Link>
-  );
-
   return (
     <CardsPerRowProvider initial={perRow}>
       <CubeViewProvider initial={view}>
+      <CubeTabProvider param="mode" prerendered={onTabs}>
       {/* The cube you last opened is the one the card browser offers to add to. */}
       <RememberCube cubeId={cube.id} />
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
@@ -279,38 +255,20 @@ export default async function EditCubePage({
           </ul>
         )}
 
-        <nav className="mt-4 flex flex-wrap items-center gap-2">
-          {CUBE_TABS.map((name) =>
-            modeLink(
-              CUBE_TAB_LABELS[name],
-              name === DEFAULT_CUBE_TAB ? basePath : `${basePath}?mode=${name}`,
-              name === tab,
-            ),
-          )}
-        </nav>
+        <CubeTabRow basePath={basePath} />
 
         {/* Editing and the view controls belong to the card lists, so they sit
             with the list rather than in the tab row. Density folds into a menu:
             four visible chips beside a two-way toggle is most of a phone's
             width, and it is a setting you change occasionally. */}
-        {tab !== null && tabShowsCards(tab) && (
+        {onTabs && (
+          <CubeTabPanel tabs={CARD_TABS}>
           <div className="mt-3 flex items-center gap-2">
             <EditPanel
               cubeId={cube.id}
               browsePath={`${basePath}?mode=browse`}
               importPath={`${basePath}?mode=import`}
-              board={onMaybeboard ? "maybeboard" : "mainboard"}
-              contents={(onMaybeboard ? maybeboard : contents).map((card) => ({
-                cardId: card.id,
-                baseId: card.baseId,
-                name: card.name,
-                section: card.section,
-                quantity: card.quantity,
-                type: card.type,
-                champion: card.champion,
-                imageThumb: card.imageThumb,
-                imageFull: card.imageFull,
-              }))}
+              boards={{ mainboard: held(contents), maybeboard: held(maybeboard) }}
             />
             <span className="ml-auto flex items-center gap-2">
               <VisualOnly>
@@ -319,27 +277,11 @@ export default async function EditCubePage({
               <CubeViewToggle active={view} />
             </span>
           </div>
+          </CubeTabPanel>
         )}
       </header>
 
-      {onMaybeboard ? (
-        <section>
-          <p className="mb-4 max-w-3xl text-sm text-muted">
-            Cards you&rsquo;re considering. They don&rsquo;t count toward the cube
-            or get drafted. Move one to a section when you decide to run it, the
-            same way you move cards between sections.
-          </p>
-          <CubeContents
-            cubeId={cube.id}
-            cards={maybeboard}
-            printingsByBase={printingsByBase}
-            view={view}
-            emptyMessage="Nothing here yet. Move a card to the Maybeboard from any section to shortlist it."
-            sections={["maybeboard"]}
-            popularity={popularity}
-          />
-        </section>
-      ) : importing ? (
+      {importing ? (
         <section className="max-w-4xl">
           <p className="mb-4 text-sm text-muted">
             Paste a card list to add many cards at once. You&rsquo;ll see exactly
@@ -351,24 +293,6 @@ export default async function EditCubePage({
             commit={commitImportAction.bind(null, cube.id)}
             target={{ kind: "cube", editorPath: basePath }}
           />
-        </section>
-      ) : onAnalytics ? (
-        <CubeAnalyticsView cards={contents} />
-      ) : viewingLog ? (
-        <section>
-          <p className="mb-4 max-w-3xl text-sm text-muted">
-            Every edit to this cube, newest first.
-          </p>
-          <ChangeLog changes={changes} />
-        </section>
-      ) : writingPrimer ? (
-        <section>
-          <p className="mb-4 max-w-3xl text-sm text-muted">
-            A long-form write-up for people browsing your cube: the archetypes,
-            the house rules, why a card is in. Separate from the one-line
-            description, and shown on the cube&rsquo;s Primer tab.
-          </p>
-          <PrimerEditor cubeId={cube.id} primer={cube.primer} />
         </section>
       ) : browsing ? (
         /* Browse mode replaces the cube list rather than sitting under it, so
@@ -411,37 +335,96 @@ export default async function EditCubePage({
           )}
         </section>
       ) : (
-        <div className="grid gap-6">
-          <section className="min-w-0">
-            {/* An empty cube's first job is getting to a few hundred cards, and
-                a pasted list is the only realistic way there. Edit adds one card
-                at a time, so an empty state that named only Edit was pointing
-                at the slow road. */}
-            {contents.length === 0 ? (
-              <div className={panelEmpty}>
-                <p>This cube is empty.</p>
-                <p className="mt-1">
-                  Paste a card list to add many cards at once, or press Edit to
-                  add them one at a time.
-                </p>
-                <Link href={`${basePath}?mode=import`} className={`mt-4 ${btn.secondarySm}`}>
-                  Paste a list
-                </Link>
-              </div>
-            ) : (
+        <>
+          <CubeTabPanel tabs={["cube"]}>
+            <div className="grid gap-6">
+              <section className="min-w-0">
+                {/* An empty cube's first job is getting to a few hundred cards, and
+                    a pasted list is the only realistic way there. Edit adds one card
+                    at a time, so an empty state that named only Edit was pointing
+                    at the slow road. */}
+                {contents.length === 0 ? (
+                  <div className={panelEmpty}>
+                    <p>This cube is empty.</p>
+                    <p className="mt-1">
+                      Paste a card list to add many cards at once, or press Edit to
+                      add them one at a time.
+                    </p>
+                    <Link href={`${basePath}?mode=import`} className={`mt-4 ${btn.secondarySm}`}>
+                      Paste a list
+                    </Link>
+                  </div>
+                ) : (
+                  <CubeContents
+                    cubeId={cube.id}
+                    cards={contents}
+                    view={view}
+                    printingsByBase={printingsByBase}
+                    popularity={popularity}
+                  />
+                )}
+              </section>
+            </div>
+          </CubeTabPanel>
+          <CubeTabPanel tabs={["maybeboard"]}>
+            <section>
+              <p className="mb-4 max-w-3xl text-sm text-muted">
+                Cards you&rsquo;re considering. They don&rsquo;t count toward the cube
+                or get drafted. Move one to a section when you decide to run it, the
+                same way you move cards between sections.
+              </p>
               <CubeContents
                 cubeId={cube.id}
-                cards={contents}
-                view={view}
+                cards={maybeboard}
                 printingsByBase={printingsByBase}
+                view={view}
+                emptyMessage="Nothing here yet. Move a card to the Maybeboard from any section to shortlist it."
+                sections={["maybeboard"]}
                 popularity={popularity}
               />
-            )}
-          </section>
-        </div>
+            </section>
+          </CubeTabPanel>
+          <CubeTabPanel tabs={["primer"]}>
+            <section>
+              <p className="mb-4 max-w-3xl text-sm text-muted">
+                A long-form write-up for people browsing your cube: the archetypes,
+                the house rules, why a card is in. Separate from the one-line
+                description, and shown on the cube&rsquo;s Primer tab.
+              </p>
+              <PrimerEditor cubeId={cube.id} primer={cube.primer} />
+            </section>
+          </CubeTabPanel>
+          <CubeTabPanel tabs={["analytics"]}>
+            <CubeAnalyticsView cards={contents} />
+          </CubeTabPanel>
+          <CubeTabPanel tabs={["log"]}>
+            <section>
+              <p className="mb-4 max-w-3xl text-sm text-muted">
+                Every edit to this cube, newest first.
+              </p>
+              <ChangeLog changes={changes} />
+            </section>
+          </CubeTabPanel>
+        </>
       )}
       </div>
+      </CubeTabProvider>
     </CubeViewProvider>
     </CardsPerRowProvider>
   );
+}
+
+/** The fields the edit panel reads off each held card, and nothing more. */
+function held(cards: CubeCardRow[]) {
+  return cards.map((card) => ({
+    cardId: card.id,
+    baseId: card.baseId,
+    name: card.name,
+    section: card.section,
+    quantity: card.quantity,
+    type: card.type,
+    champion: card.champion,
+    imageThumb: card.imageThumb,
+    imageFull: card.imageFull,
+  }));
 }

@@ -15,8 +15,26 @@
   tab row; they are reached from links inside the edit panel and by URL.
   **Both routes must keep working**: `check:cube-ownership` and
   `check:browse-grid` navigate straight to `?mode=browse`.
-- **Tab links are built from `CUBE_TABS.map`, so `modeLink`/`tabLink` set `key`
-  on the element they return.** Missing it is a React warning rather than a
+- **Switching tabs is client state and costs no request.** Every tab is built
+  from data the page reads anyway, so on any of the five both pages render all
+  of them and `CubeTabRow` / `CubeTabPanel` (`src/components/cube-tab-switch.tsx`)
+  pick which shows. A tab click used to be a full render of a dynamic route,
+  re-reading the cube, the viewer, every card and the follow state to show the
+  same cards under another heading. **The URL stays the source of truth**: a
+  click `pushState`s the tab's URL, the active tab is read back through
+  `useSearchParams`, so Back and Forward move between tabs, a copied link opens
+  on its tab, and an action's revalidation re-renders for the tab you are on.
+  **Panels are hidden, not unmounted**, so returning to a 500-tile Mainboard
+  redraws nothing and a half-written primer survives a look at Analytics. The
+  price is that every visit reads the change log (one capped, indexed query in
+  the round it already makes) and, in the editor, the printings for the
+  maybeboard as well as the cube. The edit panel reads its board from the
+  active tab (`useCubeTab`) rather than a prop, so it still opens on the board
+  you are looking at. From `browse` and `import` the tab links stay ordinary
+  navigations, because those modes replace the panels rather than sit beside
+  them.
+- **Tab links are built from `CUBE_TABS.map`, so `CubeTabRow` sets `key` on
+  each.** Missing it is a React warning rather than a
   crash, and the way that surfaced is worth knowing: in dev it makes Next POST
   to `/__nextjs_original-stack-frames`, which `check:cube-ownership` then
   captures instead of the Add server action, and the check fails with
@@ -30,7 +48,8 @@
   filter/grid browser **in place of** the cube list; `?mode=maybeboard`,
   `?mode=primer`, `?mode=analytics` and `?mode=log` are the other four tabs, and
   `?mode=import` is the bulk importer. Browse mode is only rendered when active,
-  so the unfiltered card query isn't paid for on every editor load.
+  so the unfiltered card query isn't paid for on every editor load; the five
+  tabs, by contrast, all render together (above).
 - **There is no "Browse cards" tab, deliberately.** Browse is the heaviest read
   on the site, and leading with it is what turned a run of edits into a run of
   round trips. Its slot in the tab row is the Edit trigger; browse is still
