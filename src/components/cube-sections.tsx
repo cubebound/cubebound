@@ -4,6 +4,7 @@ import { useCallback, useState, type ReactNode } from "react";
 
 import BackToTop from "@/components/back-to-top";
 import { CARD_GRID_CLASS, CardDetail, CardTile } from "@/components/card-visuals";
+import { useCubeView } from "@/components/cube-view-context";
 import { useCardsPerRow } from "@/components/cards-per-row";
 import { cardGrid, landscapeCardGrid } from "@/lib/ui";
 import CubeTable from "@/components/cube-table";
@@ -32,7 +33,7 @@ import {
  */
 export default function CubeSections({
   cards,
-  view,
+  view: serverView,
   emptyMessage = "No cards yet.",
   detailFooter,
   sections = CUBE_LIST_SECTIONS,
@@ -62,6 +63,9 @@ export default function CubeSections({
   // the toolbar, several components away. Undefined outside a provider, which
   // is what keeps every other card grid on the responsive default.
   const perRow = useCardsPerRow();
+  // The toolbar's choice when there is one (instant, see cube-view-context.tsx),
+  // else the view the server resolved.
+  const view = useCubeView()?.view ?? serverView;
   // Track the selection by key, not by row: after an edit the page revalidates
   // and hands us new row objects, and a held reference would show stale data.
   const [selectedKey, setSelectedKey] = useState<string | null>(null);

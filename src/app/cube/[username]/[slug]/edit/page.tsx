@@ -7,6 +7,7 @@ import CardFilterBar from "@/components/card-filter-bar";
 import CardPagination from "@/components/card-pagination";
 import ChangeLog from "@/components/change-log";
 import CubeViewToggle from "@/components/cube-view-toggle";
+import { CubeViewProvider, VisualOnly } from "@/components/cube-view-context";
 import { CardsPerRowProvider, CardsPerRowSelect } from "@/components/cards-per-row";
 import { getFilterOptions, PAGE_SIZE, searchCards } from "@/db/queries/cards";
 import { getFollowState } from "@/db/queries/discovery";
@@ -188,6 +189,7 @@ export default async function EditCubePage({
 
   return (
     <CardsPerRowProvider initial={perRow}>
+      <CubeViewProvider initial={view}>
       {/* The cube you last opened is the one the card browser offers to add to. */}
       <RememberCube cubeId={cube.id} />
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
@@ -311,7 +313,9 @@ export default async function EditCubePage({
               }))}
             />
             <span className="ml-auto flex items-center gap-2">
-              {view === "visual" && <CardsPerRowSelect />}
+              <VisualOnly>
+                <CardsPerRowSelect />
+              </VisualOnly>
               <CubeViewToggle active={view} />
             </span>
           </div>
@@ -437,6 +441,7 @@ export default async function EditCubePage({
         </div>
       )}
       </div>
+    </CubeViewProvider>
     </CardsPerRowProvider>
   );
 }

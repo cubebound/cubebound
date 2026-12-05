@@ -127,7 +127,14 @@
 - View resolution is `?view=` first, then the
   `cubebound.cube-view2` cookie, then **text**; the toggle writes both, so a shared
   link shows what the sender saw while a personal preference follows you between
-  cubes. See `src/lib/cube-view.ts`. Text is the default because the first
+  cubes. **Switching is client state and costs no request.** Both views lay out
+  the same rows the server already sent, so `CubeViewProvider`
+  (`src/components/cube-view-context.tsx`) holds the choice, `CubeSections`
+  reads it ahead of its `view` prop, and the toggle writes the cookie and the
+  URL (`history.replaceState`, which Next keeps its router in step with). It
+  used to `router.push`, spending a full render of a dynamic route on what the
+  browser already had. The density select shows through `VisualOnly` for the
+  same reason. See `src/lib/cube-view.ts`. Text is the default because the first
   question about a cube is what's *in* it, and the list answers that on one
   screen — 360 image tiles is several screens of scrolling and a few megabytes
   before you can tell.
@@ -136,11 +143,10 @@
   the default from visual to text changed nothing for anyone who had ever
   touched the toggle — which is everyone who uses the site. `…-view2` retires
   those pins once; the next explicit choice re-pins under the new name.
-- **The visual view's density is a cookie and never a URL param**, which is the
-  opposite of `?view=` and for a reason worth keeping straight. The view toggle
-  selects what the *server* renders, so it belongs in a link. The column count
-  is only a CSS class on a list the server has already sent, so a param would
-  spend a round trip on a dynamic route to change a class. `cubebound.cards-per-row`
+- **The visual view's density is a cookie and never a URL param**, the
+  opposite of `?view=`. The view is part of what a shared link means, so it
+  goes in the URL; the column count is the reader's preference, so it does not.
+  Both change on the client without a round trip. `cubebound.cards-per-row`
   holds 4, 6, 8 or 10 — the select offers exactly those, so its option list and
   this cookie's valid values are the same array; the server reads it into the props and
   `CardsPerRowProvider` holds it as client state so a click re-lays-out on its

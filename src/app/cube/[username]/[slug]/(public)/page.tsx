@@ -6,6 +6,7 @@ import { notFound } from "next/navigation";
 import CubeAnalyticsView from "@/components/cube-analytics-view";
 import CubeSections from "@/components/cube-sections";
 import CubeViewToggle from "@/components/cube-view-toggle";
+import { CubeViewProvider, VisualOnly } from "@/components/cube-view-context";
 import { CardsPerRowProvider, CardsPerRowSelect } from "@/components/cards-per-row";
 import ChangeLog from "@/components/change-log";
 import FollowButton from "@/components/follow-button";
@@ -198,6 +199,7 @@ export default async function CubePage({
 
   return (
     <CardsPerRowProvider initial={perRow}>
+      <CubeViewProvider initial={view}>
       <div className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6">
       {/* Above the header, not beside the owner's buttons: acting on someone
           else's cube by mistake is the failure to design against. */}
@@ -302,7 +304,9 @@ export default async function CubePage({
         {tabShowsCards(tab) && cards.length > 0 && (
           <div className="mt-3 flex items-center gap-2">
             <span className="ml-auto flex items-center gap-2">
-              {view === "visual" && <CardsPerRowSelect />}
+              <VisualOnly>
+                <CardsPerRowSelect />
+              </VisualOnly>
               <CubeViewToggle active={view} />
             </span>
           </div>
@@ -338,6 +342,7 @@ export default async function CubePage({
         />
       )}
       </div>
+    </CubeViewProvider>
     </CardsPerRowProvider>
   );
 }

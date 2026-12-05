@@ -5,11 +5,10 @@
  * pick a sensible count for the viewport; this overrides that for people who
  * would rather see the whole cube at once, or rather see the art.
  *
- * **Unlike `?view=`, this is a cookie and never a URL param.** The view toggle
- * selects what the *server* renders, so it belongs in the URL and in a shared
- * link. The column count is a CSS class on a list the server has already
- * rendered, so putting it in the URL would cost a round trip on a dynamic route
- * to change a class. The server reads the cookie and passes the class down,
+ * **Unlike `?view=`, this is a cookie and never a URL param.** The view is in
+ * the URL so a shared link shows what the sender saw (both switch on the client
+ * without a round trip). The column count is a reader's preference, not part
+ * of what a link means, so it stays out of the URL. The server reads the cookie and passes the class down,
  * which is also what stops the layout flashing at the reader on first paint.
  */
 
