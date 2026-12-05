@@ -45,12 +45,13 @@ and the recently updated cubes. See "Landing page" in
 
 ## Build order
 
-**The [cubebound build order](https://claude.ai/artifact/5xyrDck2rNoMExUoVtrqGW) doc
-is the roadmap, and it is the only authoritative copy.** It carries each item's
-reasoning and your own note deciding it. The list below is a **snapshot last refreshed
-on 27 September 2026** so a session with no access to that doc is not flying blind;
-where the two disagree, the doc wins, and if you are about to start something,
-open it rather than trusting this.
+**The list below is the roadmap, and it is the only authoritative copy.** It
+used to be a snapshot of a claude.ai build order artifact that it deferred to;
+the owner decided on 5 December 2026 that the artifact is out of date and is
+disregarded, so do not open it to check this list and do not update it. Where
+an older item or the parked list says a reason is recorded in "the build order
+doc", that record is the artifact's and is historical. A new decision is
+written here, with its date.
 
 **Now**
 

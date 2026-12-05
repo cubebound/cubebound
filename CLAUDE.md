@@ -51,8 +51,8 @@ as a convenience. **Stubs are pointers and hold no rules of their own.**
 cube, search and add cards, view it by domain/cost/type, and share a public URL
 anyone can browse and clone.
 
-**[docs/roadmap-and-status.md](docs/roadmap-and-status.md) is the way in to the
-build order**, and it links the live doc that is authoritative. What has shipped
+**[docs/roadmap-and-status.md](docs/roadmap-and-status.md) is the
+build order**, and its only authoritative copy. What has shipped
 and what comes next live there, never here, so this file cannot drift from them.
 
 **Do NOT build ahead of that order, and read it before starting anything new.**
