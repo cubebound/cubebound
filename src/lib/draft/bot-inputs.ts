@@ -20,7 +20,7 @@
  */
 
 import { draftmancerRating } from "../draftmancer-export";
-import { DOMAINS } from "../riftbound";
+import { DOMAINS, totalPips } from "../riftbound";
 import type { DraftCard, PackGrid } from "./packs";
 
 export { BOT_INPUTS_KEY } from "./config";
@@ -37,6 +37,9 @@ export interface BotCard {
   /** Real domains in canonical order; Colorless and unknown values dropped. */
   domains: readonly string[];
   energyCost: number | null;
+  /** Total power pips. Which domain they belong to is derived from `domains`,
+   *  since our sources give one total (see `DraftCard.powerCost`). */
+  pips: number;
   /** How good the card is, on Draftmancer's 1 to 4 rating scale. */
   quality: number;
 }
@@ -56,6 +59,8 @@ export interface StoredBotInputs {
   /** Domains as a bitmask over `DOMAINS`. */
   dom: number[];
   cost: (number | null)[];
+  /** Total power pips. */
+  pw: number[];
   /** Quality in hundredths, so it stores as a short integer. */
   q: number[];
 }
@@ -95,6 +100,7 @@ export function botCardOf(card: DraftCard, quality: number): BotCard {
     kind: kindOf(card),
     domains: maskDomains(domainMask(card.domains)),
     energyCost: card.energyCost,
+    pips: totalPips(card.powerCost),
     quality: Math.round(clamped * 100) / 100,
   };
 }
@@ -109,13 +115,14 @@ export function dealtIds(packs: readonly (readonly (readonly string[])[])[]): st
 export function buildBotInputs(packs: PackGrid, qualityOf: QualityOf): StoredBotInputs {
   const byId = new Map(packs.flat(2).map((card) => [card.id, card]));
   const ids = dealtIds(packs.map((round) => round.map((pack) => pack.map((c) => c.id))));
-  const stored: StoredBotInputs = { v: BOT_INPUTS_FORMAT, kind: "", dom: [], cost: [], q: [] };
+  const stored: StoredBotInputs = { v: BOT_INPUTS_FORMAT, kind: "", dom: [], cost: [], pw: [], q: [] };
   for (const id of ids) {
     const card = byId.get(id)!;
     const bot = botCardOf(card, qualityOf(card));
     stored.kind += KIND_CODE[bot.kind];
     stored.dom.push(domainMask(bot.domains));
     stored.cost.push(bot.energyCost);
+    stored.pw.push(bot.pips);
     stored.q.push(Math.round(bot.quality * 100));
   }
   return stored;
@@ -145,6 +152,8 @@ export function readBotInputs(
     s.dom.length !== n ||
     !Array.isArray(s.cost) ||
     s.cost.length !== n ||
+    !Array.isArray(s.pw) ||
+    s.pw.length !== n ||
     !Array.isArray(s.q) ||
     s.q.length !== n
   ) {
@@ -156,11 +165,20 @@ export function readBotInputs(
     const kind = CODE_KIND[s.kind[i]];
     const dom = s.dom[i];
     const cost = s.cost[i];
+    const pw = s.pw[i];
     const q = s.q[i];
     if (!kind || !isWhole(dom, 0, (1 << DOMAINS.length) - 1)) return null;
     if (cost !== null && !(typeof cost === "number" && Number.isFinite(cost))) return null;
+    if (!isWhole(pw, 0, 99)) return null;
     if (!isWhole(q, QUALITY_MIN * 100, QUALITY_MAX * 100)) return null;
-    cards.set(ids[i], { id: ids[i], kind, domains: maskDomains(dom), energyCost: cost, quality: q / 100 });
+    cards.set(ids[i], {
+      id: ids[i],
+      kind,
+      domains: maskDomains(dom),
+      energyCost: cost,
+      pips: pw,
+      quality: q / 100,
+    });
   }
   return cards;
 }

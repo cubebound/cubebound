@@ -41,6 +41,12 @@ export interface DraftCard {
   rarity: string;
   /** The base printing's rarity, so a Showcase or Promo rates as what it is. */
   baseRarity: string | null;
+  /**
+   * Power pips, as stored: `{ fury: 2 }` for a single-domain card, `{ any: 2 }`
+   * otherwise, because our sources give one total, not a split per domain
+   * (`buildPowerCost` in scripts/card-sources/types.ts).
+   */
+  powerCost: Record<string, number> | null;
 }
 
 /** One cube row: a card and how many copies the cube holds in that section. */

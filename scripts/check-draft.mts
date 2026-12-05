@@ -22,7 +22,14 @@ import {
   type BotCard,
   type QualityOf,
 } from "../src/lib/draft/bot-inputs";
-import { chooseBotPick, chooseBotPickV2, isInDomain } from "../src/lib/draft/bots";
+import {
+  botPersona,
+  chooseBotPick,
+  chooseBotPickV2,
+  isInDomain,
+  scoreCard,
+  type PoolSummary,
+} from "../src/lib/draft/bots";
 import {
   botVersionOf,
   CURRENT_BOT_VERSION,
@@ -71,6 +78,7 @@ function fixtureCard(
     champion: null,
     rarity: "Common",
     baseRarity: null,
+    powerCost: null,
     ...base,
     ...extra,
   };
@@ -124,6 +132,7 @@ function buildPools(): DraftPools {
 }
 
 const pools = buildPools();
+const fmt3 = (x: number) => x.toFixed(3);
 
 const packIds = (packs: PackGrid) => packs.map((r) => r.map((p) => p.map((c) => c.id)));
 
@@ -906,7 +915,7 @@ const typesIn = (packs: { type: string }[][][]) => {
   const played = play(dealt.packs, inputs, humanPicks);
 
   // Then every card the bots read changes, as a sync might change it: domains
-  // rotate, types swap, costs and rarities move. Replayed from the same
+  // rotate, types swap, costs, pips and rarities move. Replayed from the same
   // snapshot it must be the same draft, pick for pick.
   const synced: PackGrid = dealt.packs.map((round) =>
     round.map((pack) =>
@@ -917,6 +926,7 @@ const typesIn = (packs: { type: string }[][][]) => {
         energyCost: card.energyCost === null ? 3 : (card.energyCost + 4) % 9,
         rarity: card.rarity === "Common" ? "Epic" : "Common",
         baseRarity: null,
+        powerCost: card.powerCost ? null : { any: 3 },
       })),
     ),
   );
@@ -974,6 +984,7 @@ const typesIn = (packs: { type: string }[][][]) => {
     ["a quality off the scale", { ...stored, q: [401, ...stored.q.slice(1)] }],
     ["a fractional quality", { ...stored, q: [150.5, ...stored.q.slice(1)] }],
     ["a string cost", { ...stored, cost: ["3", ...stored.cost.slice(1)] }],
+    ["negative pips", { ...stored, pw: [-1, ...stored.pw.slice(1)] }],
   ];
   for (const [label, value] of bad) {
     expect(readBotInputs(value, ids) === null, `readBotInputs must reject ${label}`);
@@ -1029,6 +1040,57 @@ const typesIn = (packs: { type: string }[][][]) => {
   }
 }
 
+// --- Version 2: power pips on a splash -----------------------------------------
+//
+// A splash card's fit falls with the power it needs in the splash domain. Our
+// sources give one total per card, attributed to the domain only when the card
+// has one; a multi-domain card's total is split evenly, rounded up.
+{
+  const persona = botPersona("pips", 1);
+  const committed = (splash: string | null): PoolSummary => ({
+    mainCount: 10,
+    legends: 0,
+    battlefields: 0,
+    main: ["Fury", "Calm"],
+    splash,
+    splashCards: 0,
+    curve: [3, 2, 2, 2, 1],
+  });
+  const bot = (domains: string[], pips: number): BotCard => ({
+    id: `PIP-${domains.join("")}-${pips}`,
+    kind: "main",
+    domains,
+    energyCost: null,
+    pips,
+    quality: 3,
+  });
+  for (const splash of ["Mind", null]) {
+    const pool = committed(splash);
+    const scores = [0, 1, 2, 3, 4, 7].map((p) => scoreCard(bot(["Mind"], p), pool, persona));
+    expect(
+      scores.every((score, i) => i === 0 || score <= scores[i - 1]),
+      `more pips must never score a splash card higher (splash ${splash}): ${scores.map(fmt3).join(", ")}`,
+    );
+    expect(scores[0] === scores[1], `no pips and one pip are equally easy to splash (splash ${splash})`);
+    expect(scores[3] < scores[1], `three pips must cost a splash card something (splash ${splash})`);
+    // {any: 4} on a Fury/Mind card is two in Mind, the same as a Mind card's 2.
+    expect(
+      scoreCard(bot(["Fury", "Mind"], 4), pool, persona) === scoreCard(bot(["Mind"], 2), pool, persona),
+      `a multi-domain card's pips split evenly across its domains (splash ${splash})`,
+    );
+    expect(
+      scoreCard(bot(["Fury", "Mind"], 1), pool, persona) === scoreCard(bot(["Mind"], 1), pool, persona),
+      `a split never rounds a pip away (splash ${splash})`,
+    );
+  }
+  // Pips never touch a card in the main pair.
+  const pool = committed("Mind");
+  expect(
+    scoreCard(bot(["Fury"], 0), pool, persona) === scoreCard(bot(["Fury"], 3), pool, persona),
+    "pips must not change a main-pair card's score",
+  );
+}
+
 // --- Version 2 against version 1 ---------------------------------------------
 //
 // A fixture shaped like a real cube: six domains, every rarity, a spread of
@@ -1044,6 +1106,8 @@ const typesIn = (packs: { type: string }[][][]) => {
   const V2_MIN_SETTLED = 0.75;
   const V2_MAX_STRAYED = 0.06;
   const RARITIES = ["Common", "Common", "Common", "Uncommon", "Uncommon", "Rare", "Epic", "Showcase"];
+  /** Pips by `(i * 5) % 7`: mostly one or two, some none, a few three. */
+  const PIPS = [0, 1, 1, 2, 1, 2, 3];
   const main: PoolEntry[] = [];
   for (let i = 0; i < 300; i++) {
     const domains =
@@ -1052,6 +1116,7 @@ const typesIn = (packs: { type: string }[][][]) => {
         : i % 6 === 0
           ? [DOMAINS[i % 6], DOMAINS[(i + 1) % 6]]
           : [DOMAINS[(i * 7) % 6]];
+    const pips = domains.length === 0 ? 0 : PIPS[(i * 5) % 7];
     main.push({
       card: fixtureCard(
         { id: `M2-${String(i).padStart(3, "0")}`, name: `Card ${i}`, type: "Unit", domains },
@@ -1059,6 +1124,9 @@ const typesIn = (packs: { type: string }[][][]) => {
           energyCost: i % 19 === 0 ? null : i % 9,
           rarity: RARITIES[i % RARITIES.length],
           baseRarity: RARITIES[i % RARITIES.length] === "Showcase" ? "Rare" : null,
+          // Stored the way the sync stores it (buildPowerCost).
+          powerCost:
+            pips === 0 ? null : domains.length === 1 ? { [domains[0].toLowerCase()]: pips } : { any: pips },
         },
       ),
       quantity: 1,
@@ -1102,6 +1170,8 @@ const typesIn = (packs: { type: string }[][][]) => {
     inThree: 0,
     splash: 0,
     settled: 0,
+    splashPips: 0,
+    splashN: 0,
   };
   type Stats = typeof stats;
 
@@ -1133,6 +1203,14 @@ const typesIn = (packs: { type: string }[][][]) => {
     into.splash += share(
       (c) => c.domains.every((d) => three.includes(d)) && !c.domains.every((d) => two.includes(d)),
     );
+    // What the splash costs to cast: pips per domain, split as the bot splits.
+    for (const c of coloured) {
+      if (c.domains.every((d) => three.includes(d)) && !c.domains.every((d) => two.includes(d))) {
+        const total = Object.values(c.powerCost ?? {}).reduce((a, b) => a + b, 0);
+        into.splashPips += total === 0 ? 0 : c.domains.length === 1 ? total : Math.ceil(total / c.domains.length);
+        into.splashN += 1;
+      }
+    }
     // Settled: the pair it holds after the first pack is the pair it ends on.
     const earlyTwo = rankedDomains(early).slice(0, 2);
     if (earlyTwo.length === 2 && earlyTwo.every((d) => two.includes(d))) into.settled += 1;
@@ -1246,6 +1324,7 @@ const typesIn = (packs: { type: string }[][][]) => {
     inThree: s.inThree / botSeats,
     splash: s.splash / botSeats,
     settled: s.settled / botSeats,
+    splashPips: s.splashPips / Math.max(1, s.splashN),
   });
   const v1 = per(byVersion[1]);
   const v2 = per(byVersion[2]);
@@ -1260,6 +1339,7 @@ const typesIn = (packs: { type: string }[][][]) => {
       `  main cards in top two domains    ${fmt(v1.inTwo)} -> ${fmt(v2.inTwo)}`,
       `  main cards in top three domains  ${fmt(v1.inThree)} -> ${fmt(v2.inThree)}`,
       `  of which the splash              ${fmt(v1.splash)} -> ${fmt(v2.splash)}`,
+      `  pips per splash card             ${fmt(v1.splashPips)} -> ${fmt(v2.splashPips)}`,
       `  pair after pack 1 is the pair   ${fmt(v1.settled)} -> ${fmt(v2.settled)}`,
       `  chose a 2nd legend, had others   ${fmt(legendChoice[0])} -> ${fmt(legendChoice[1])}`,
       `  seats with a legend              ${fmt(v1.withLegend)} -> ${fmt(v2.withLegend)}`,
@@ -1295,6 +1375,10 @@ const typesIn = (packs: { type: string }[][][]) => {
   expect(
     legendChoice[1] < 0.05 && legendChoice[1] < legendChoice[0] / 4,
     `bot 2 should almost never choose a second legend over another card (${fmt(legendChoice[0])} -> ${fmt(legendChoice[1])})`,
+  );
+  expect(
+    v2.splashPips <= v1.splashPips * 0.95,
+    `bot 2's splash cards should need less power in the splash domain (${fmt(v1.splashPips)} -> ${fmt(v2.splashPips)})`,
   );
   expect(v2.withLegend >= 0.9, `bot 2 should nearly always end with a legend (${fmt(v2.withLegend)})`);
   expect(v2.curveDev < v1.curveDev, `bot 2 should draft a closer curve (${fmt(v1.curveDev)} -> ${fmt(v2.curveDev)})`);

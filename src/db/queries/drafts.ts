@@ -57,6 +57,7 @@ const draftCardColumns = {
   champion: cards.champion,
   rarity: cards.rarity,
   baseRarity: baseCard.rarity,
+  powerCost: cards.powerCost,
 };
 
 /** Card details for every id a draft dealt, so the UI can render them and the
@@ -64,7 +65,6 @@ const draftCardColumns = {
 export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  powerCost: Record<string, number> | null;
 }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
@@ -72,7 +72,6 @@ export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCar
       ...draftCardColumns,
       imageThumb: cards.imageThumb,
       imageFull: cards.imageFull,
-      powerCost: cards.powerCost,
     })
     .from(cards)
     .leftJoin(baseCard, eq(baseCard.id, cards.baseId))

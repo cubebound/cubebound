@@ -21,7 +21,6 @@ import type { DraftCard, PackGrid } from "@/lib/draft/packs";
 export type DetailedCard = DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  powerCost: Record<string, number> | null;
 };
 
 /** Turns the stored id grid back into cards the engine can work with. */

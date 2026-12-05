@@ -152,7 +152,14 @@ pool-only result. C adds the deck builder.
     full; one touching only the splash 0.45, halved once splash cards reach 20%
     of main cards; one that would *start* a splash before one exists 0.3, so
     the third domain is picked by what turns up rather than chased; anything
-    outside the three 0.06; colourless 0.9. The check measures how often a bot
+    outside the three 0.06; colourless 0.9. **Both splash fits are then scaled
+    by the power the card needs in its splash domain**, through `SPLASH_BY_PIPS`
+    (1, 1, 0.6, 0.3 for 0, 1, 2 and 3+ pips), because a deck splashing a domain
+    runs few of its runes. Zero and one pip are equal on purpose: no power cost
+    is the easiest splash, not a better card. Pips never touch a card in the
+    main pair. A multi-domain card's total is split evenly across its domains,
+    rounded up and at least 1 — a guess, since our sources give one total per
+    card (see [cube-views.md](cube-views.md)). The check measures how often a bot
     leaves its three domains by choice while the pack offered a card inside
     them, and how often the pair after pack 1 is the final pair. End-of-draft
     domain shares move less, because with 8 seats and 12-card packs the last
@@ -198,7 +205,8 @@ pool-only result. C adds the deck builder.
   sync can change a pick already made. `startDraftAction` writes
   `buildBotInputs(packs, rarityQuality)` (`src/lib/draft/bot-inputs.ts`) into
   `drafts.config` under `BOT_INPUTS_KEY` beside `botVersion`: per card, its
-  kind (legend, battlefield or main), domains, energy cost and quality. The
+  kind (legend, battlefield or main), domains, energy cost, total power pips
+  and quality. The
   bots take a `BotCard`, never a `DraftCard`, so "version 2 never reads a live
   column" is a type rather than a convention. Tiles and the pool still render
   from live `cards` rows, because display is not replay.

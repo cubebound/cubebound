@@ -145,6 +145,13 @@ const FIT_COLORLESS = 0.9;
  */
 const FIT_NEW_SPLASH = 0.3;
 /**
+ * A splash card's fit, scaled by the power it needs in the splash domain: 0,
+ * 1, 2, 3 or more pips. A deck splashing a domain runs few of its runes, so
+ * one pip is castable and three rarely are. Never above 1: a card with no
+ * power cost is the easiest splash there is, not a better card.
+ */
+const SPLASH_BY_PIPS = [1, 1, 0.6, 0.3] as const;
+/**
  * The splash stays light: past this share of the main cards, splash cards
  * are worth half as much again.
  */
@@ -259,6 +266,20 @@ export function summarisePool(pool: readonly BotCard[], persona: BotPersona): Po
   return summary;
 }
 
+/**
+ * The pips a card needs in one of its domains. A single-domain card's pips are
+ * all its own; a multi-domain card's total is split evenly, rounded up, since
+ * our sources do not say how it divides. A guess, like every number here.
+ */
+function pipsPerDomain(card: BotCard): number {
+  if (card.pips === 0) return 0;
+  if (card.domains.length <= 1) return card.pips;
+  return Math.max(1, Math.ceil(card.pips / card.domains.length));
+}
+
+const splashPipFactor = (card: BotCard) =>
+  SPLASH_BY_PIPS[Math.min(pipsPerDomain(card), SPLASH_BY_PIPS.length - 1)];
+
 function domainFit(card: BotCard, pool: PoolSummary): number {
   if (pool.main.length === 0) return 1;
   const domains = realDomains(card);
@@ -268,11 +289,11 @@ function domainFit(card: BotCard, pool: PoolSummary): number {
   const outside = domains.filter((d) => !pool.main.includes(d));
   if (pool.splash === null) {
     // One new domain could become the splash; two could not both.
-    return new Set(outside).size === 1 ? FIT_NEW_SPLASH : FIT_OUTSIDE;
+    return new Set(outside).size === 1 ? FIT_NEW_SPLASH * splashPipFactor(card) : FIT_OUTSIDE;
   }
   if (!outside.every((d) => d === pool.splash)) return FIT_OUTSIDE;
   const heavy = pool.splashCards >= SPLASH_SHARE * Math.max(pool.mainCount, 1);
-  return heavy ? FIT_SPLASH * SPLASH_FULL : FIT_SPLASH;
+  return (heavy ? FIT_SPLASH * SPLASH_FULL : FIT_SPLASH) * splashPipFactor(card);
 }
 
 /** How much a card is worth to this seat, before noise. */
