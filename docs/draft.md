@@ -135,8 +135,8 @@ pool-only result. C adds the deck builder.
   too consistent, so each seat draws a persona per draft (how much quality
   matters, how soon it commits to domains, how hard a curve gap pulls) and every
   score carries ±30% jitter. A card scores on quality — frozen at draft start,
-  currently `draftmancerRating`, the tier the Draftmancer export rates by (see
-  [exports.md](exports.md)) — times domain fit and curve fit. Each rule answers something version 1 measurably
+  from human pick order blended with `draftmancerRating` (the pick-quality
+  bullet below) — times domain fit and curve fit. Each rule answers something version 1 measurably
   did wrong, on 100 seeded drafts of a realistic fixture in `check:draft`,
   which prints the version 1 against version 2 measures every run. The figures
   live there and not here, because each retune moves them:
@@ -203,7 +203,7 @@ pool-only result. C adds the deck builder.
   `error.tsx`.
 - **Version-2 bots read only a per-card snapshot frozen at draft start**, so no
   sync can change a pick already made. `startDraftAction` writes
-  `buildBotInputs(packs, rarityQuality)` (`src/lib/draft/bot-inputs.ts`) into
+  `buildBotInputs(packs, quality)` (`src/lib/draft/bot-inputs.ts`) into
   `drafts.config` under `BOT_INPUTS_KEY` beside `botVersion`: per card, its
   kind (legend, battlefield or main), domains, energy cost, total power pips
   and quality. The
@@ -223,6 +223,26 @@ pool-only result. C adds the deck builder.
   snapshot of the draft's own packs; `restoreDraftState` calls `createDraft`
   inside its try and turns either into the same can't-be-resumed message. A
   guess would replay as a different draft.
+- **Version-2 quality is when humans take a card, shrunk toward its rarity.**
+  Rarity is a weak signal in a cube, where the owner already chose every card;
+  the order people pick in is a strong one. `startDraftAction` reads
+  `getPickHistogram()` beside `getDraftPools` and hands
+  `pickQuality(histogram, rarityQuality)` to `buildBotInputs`, so the rating is
+  frozen with the rest of the inputs. **It is read at draft start and never per
+  pick**, because that is the only moment it matters. The read is counts only,
+  per collapse key, pack size and pick number (`readPickHistogram`; what it
+  excludes is in [moderation.md](moderation.md), how it is cached in
+  [discovery.md](discovery.md)), and all the arithmetic is the pure
+  `src/lib/draft/pick-quality.ts`, **whose header holds each rule and the reason
+  for it**. In brief: human seats only; the forced last pick of a pack and
+  one-card packs are not choices and are ignored; a pick scores
+  `1 - pickNumber/(packSize-1)`, every voluntary pick weighing the same; the
+  mean maps onto the 1-to-4 scale as `1 + 3·mean` and is shrunk toward
+  `draftmancerRating` with the weight of `PICK_PRIOR_WEIGHT` picks; below
+  `PICK_MIN_DRAFTERS` distinct drafters it is exactly the prior, the precedent
+  `CARD_PAGE_MIN_OWNERS` sets for card pages; and printings share one rating.
+  **A failed read with nothing cached rates by rarity alone** (null, not a
+  throw): a draft must never fail to start over a statistic.
 - **The pool sits beneath the packs as a curve**, not beside them: piles by
   energy cost with legends and battlefields kept separate, because those are
   off the cost scale rather than at the cheap end of it. Cards **stack** within

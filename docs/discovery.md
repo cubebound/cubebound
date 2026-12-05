@@ -225,3 +225,32 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   shared cache behind it decide how *stale* the numbers may be across requests, and `cache()` decides how many
   times a single render asks while the first await may not have resolved into
   the memo yet.
+
+## When a card is picked
+
+`readPickHistogram` and `getPickHistogram`, in the same file, are the read
+behind the version-2 bots' quality. What it is for and the arithmetic on top
+are in [draft.md](draft.md); what it excludes is in
+[moderation.md](moderation.md). It lives here rather than in `drafts.ts`
+because it is a sitewide statistic with the same moderation rules, applied
+through the same `conditions()`.
+
+- **Counts only, never a user id.** Each row is a collapse key
+  (`collapseKeyOf`, as above), a pack size and a pick number with how many
+  times that happened, plus distinct drafters per key, counted in the database
+  so the shared entry holds nothing personal. **Pack size comes from the deal,
+  `jsonb_array_length(packs->0->0)`, not the config**, which an older row may
+  not carry. Legends and battlefields are left out, because their quality is
+  never read.
+- **Cached like the popularity read, for the same reasons, on a longer
+  window.** `sharedCache` for six hours (key `["pick-histogram", "v1"]`,
+  with `warnAboveBytes`), with a five-minute `memoize` in front that
+  shares an in-flight read and, through `ttlFor`, holds a value already past
+  its window for thirty seconds rather than refusing it. A pick order over
+  hundreds of drafts does not move by the hour, and it is read only when a
+  draft starts. The shared reader reports a failed read to Sentry and logs
+  each real database read ([monitoring.md](monitoring.md)).
+- **Unlike popularity, it returns null rather than throwing** when the read
+  fails with nothing cached; what its one caller does then is in
+  [draft.md](draft.md). `resetPickHistogramMemo` is for checks only, as
+  `resetCardPopularityMemo` is.

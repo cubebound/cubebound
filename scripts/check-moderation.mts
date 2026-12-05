@@ -33,10 +33,13 @@ import { fromEnvFile } from "./lib/env";
 import { createTestAccount, deleteTestAccounts } from "./lib/test-account";
 
 import { addCubeCard, addCubeCards, createCube, getCubeById } from "../src/db/queries/cubes";
+import { createDraftRow, recordPicks } from "../src/db/queries/drafts";
 import {
   getCardPopularity,
+  getPickHistogram,
   listPublicCubesForSitemap,
   resetCardPopularityMemo,
+  resetPickHistogramMemo,
   searchCubes,
   SITEMAP_MIN_CARDS,
 } from "../src/db/queries/discovery";
@@ -312,6 +315,71 @@ try {
       (await cubesHolding()) === baseline,
       "maybeboard cards must not carry a cube over the statistics floor",
     );
+
+    // ---- ...and the pick statistics the bots rate cards by ---------------
+    // Frozen into each new draft, so a moderation miss here would leak a
+    // hidden cube's or a suspended account's picks into every draft after it,
+    // where nobody could see it. Counts against a baseline, for the same
+    // reason as above; bot seats must never count.
+    const drafter = await createTestAccount(sql, { prefix: "modpick", signIn: false });
+    created.push(drafter.id);
+    const botKey = collapseIdentityKey(plainUnits[1]);
+    const picksOf = async (key: string) => {
+      resetPickHistogramMemo();
+      const h = await getPickHistogram();
+      if (!h) throw new Error("getPickHistogram() returned null: its read failed");
+      return {
+        picks: h.counts.filter((c) => c.key === key).reduce((sum, c) => sum + c.n, 0),
+        drafters: h.drafters.find((d) => d.key === key)?.drafters ?? 0,
+      };
+    };
+    const pickBaseline = await picksOf(probeKey);
+    const botBaseline = await picksOf(botKey);
+
+    // A two-seat draft of the stats cube: the human takes the probe card first
+    // pick, and the bot takes another card from its own pack.
+    const draft = await createDraftRow({
+      cubeId: statsCube.id,
+      drafterId: drafter.id,
+      seed: "check-moderation",
+      config: {},
+      packs: [[[plainUnits[0].id, plainUnits[2].id], [plainUnits[1].id, plainUnits[3].id]]],
+      seats: 2,
+      humanSeat: 0,
+    });
+    await recordPicks(draft.id, [
+      { round: 0, pickNumber: 0, seat: 0, cardId: plainUnits[0].id },
+      { round: 0, pickNumber: 0, seat: 1, cardId: plainUnits[1].id },
+    ]);
+    const counted = await picksOf(probeKey);
+    expect(
+      counted.picks === pickBaseline.picks + 1 && counted.drafters === pickBaseline.drafters + 1,
+      "a human pick must count toward the pick statistics, private cube or not",
+    );
+    expect(
+      (await picksOf(botKey)).picks === botBaseline.picks,
+      "a bot's pick must never count toward the pick statistics",
+    );
+
+    const pickedBack = async (what: string) =>
+      expect((await picksOf(probeKey)).picks === pickBaseline.picks + 1, `${what} must restore the pick`);
+    const dropped = async (what: string) =>
+      expect((await picksOf(probeKey)).picks === pickBaseline.picks, `${what} must stop the pick counting`);
+
+    await setCubeHidden(statsCube.id, true, "check: hidden from pick statistics");
+    await dropped("hiding the drafted cube");
+    await setCubeHidden(statsCube.id, false, null);
+    await pickedBack("unhiding the cube");
+
+    await setUserSuspended(statsOwner.id, true);
+    await dropped("suspending the cube's owner");
+    await setUserSuspended(statsOwner.id, false);
+    await pickedBack("unsuspending the owner");
+
+    await setUserSuspended(drafter.id, true);
+    await dropped("suspending the drafter");
+    await setUserSuspended(drafter.id, false);
+    await pickedBack("unsuspending the drafter");
   }
 
   // ---- deleting an account takes its cubes -----------------------------
@@ -370,7 +438,8 @@ try {
 
   console.log(
     `moderation: hide, suspend and delete all took effect, in Explore, the ` +
-      `owner's own list, the sitemap and the card statistics; the log survived a ` +
+      `owner's own list, the sitemap, the card statistics and the pick statistics; ` +
+      `the log survived a ` +
       `cascading account delete`,
   );
 } catch (error) {

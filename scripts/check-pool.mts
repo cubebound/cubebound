@@ -20,7 +20,7 @@
  * guarding: the regression to prevent is someone removing the pool bounds or
  * the memo, and both of those are checkable directly and deterministically.
  *
- * Needs a database for the memo assertions, but issues nine reads, not 240.
+ * Needs a database for the memo assertions, but issues eleven reads, not 240.
  *
  *   npm run check:pool
  */
@@ -35,7 +35,12 @@ import {
 } from "../src/db/queries/cards";
 import { collapseIdentityKey } from "../src/lib/card-ids";
 import { memoize } from "../src/lib/memo";
-import { getCardPopularity, resetCardPopularityMemo } from "../src/db/queries/discovery";
+import {
+  getCardPopularity,
+  getPickHistogram,
+  resetCardPopularityMemo,
+  resetPickHistogramMemo,
+} from "../src/db/queries/discovery";
 
 const failures: string[] = [];
 const expect = (ok: boolean, message: string) => {
@@ -160,6 +165,35 @@ try {
       "fires the whole-table read once per request in flight",
   );
 
+  // ---- the pick histogram: memoised, shared in flight, counts as numbers --
+  // Read only at a draft start, but over every human pick on the site, so it
+  // gets the popularity read's treatment. A null means the read failed and the
+  // draft would quietly rate by rarity, which is a failure here.
+  resetPickHistogramMemo();
+  const histograms = await Promise.all(Array.from({ length: 6 }, () => getPickHistogram()));
+  expect(histograms[0] !== null, "getPickHistogram() returned null: its read failed (see the error above)");
+  expect(
+    histograms.every((h) => h === histograms[0]),
+    "six concurrent getPickHistogram() calls from cold returned more than one object: " +
+      "the in-flight read must be shared",
+  );
+  const warmStart = Date.now();
+  await getPickHistogram();
+  expect(Date.now() - warmStart < 5, "getPickHistogram must be memoised");
+  const histogram = histograms[0];
+  if (histogram) {
+    expect(
+      histogram.counts.every(
+        (c) => typeof c.n === "number" && typeof c.packSize === "number" && typeof c.pickNumber === "number",
+      ) && histogram.drafters.every((d) => typeof d.drafters === "number"),
+      "pick histogram counts must decode as numbers, or the arithmetic concatenates strings",
+    );
+    expect(
+      [...histogram.counts, ...histogram.drafters].every((row) => /.\|[A-Z][a-z]+$/.test(row.key)),
+      "pick histogram keys must read `name|Type`, the collapse key pick-quality.ts looks up",
+    );
+  }
+
   // ---- a stale shared snapshot is held briefly, not refused --------------
   // Refusing it sent every request back to the shared layer, and each started
   // its own database read until the refresh landed: ~85 reads a day in
@@ -223,6 +257,12 @@ try {
   expect(
     /sharedCache\([\s\S]{0,200}readCubeCardSets\(\)/.test(discoverySource),
     "readCubeCardSets must be read through sharedCache (src/db/cache.ts)",
+  );
+  expect(
+    /sharedCache\([\s\S]{0,250}readPickHistogram\(\)/.test(discoverySource) &&
+      /ttlFor:[\s\S]{0,200}PICK_HISTOGRAM_STALE_RETRY_MS/.test(discoverySource),
+    "readPickHistogram must be read through sharedCache, with its memo holding a stale " +
+      "value for PICK_HISTOGRAM_STALE_RETRY_MS via ttlFor",
   );
 
   // ---- a bad read is never cached --------------------------------------

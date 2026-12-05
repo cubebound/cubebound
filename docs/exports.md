@@ -121,11 +121,14 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   Riftbound card and have no colour to read either, so an unrated pool makes
   them pick at random. Printed rarity is a weak proxy, but it is the only signal
   we have until pick data exists. One function resolves the tier and both the
-  rarity and the rating come from it, so the two cannot disagree — and our own
-  version-2 bots currently take their quality from the same `draftmancerRating`
-  (see [draft.md](draft.md)). **A draft freezes that quality when it starts**,
-  so a retune of the rating reaches only drafts started after it and never
-  breaks the replay of one already played.
+  rarity and the rating come from it, so the two cannot disagree. Our own
+  version-2 bots now rate cards by human pick order, and `draftmancerRating`
+  is the prior that blends toward (see [draft.md](draft.md)). **A draft
+  freezes that quality when it starts**, so a retune of the rating reaches
+  only drafts started after it and never breaks the replay of one already
+  played. **The export's rating is unchanged by that: it is still rarity
+  alone.** Whether it should use pick data too is a separate decision for the
+  owner, not yet taken.
   **Showcase and Promo are printing treatments, not power tiers**, so the
   resolution looks through `base_id` to the canonical printing. Showcase almost
   always resolves, because `comparePrintings` never makes a Showcase printing

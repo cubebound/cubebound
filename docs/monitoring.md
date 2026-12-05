@@ -123,6 +123,10 @@
   refresh; reads on `/edit` or other mutating paths mean `revalidatePath` soft
   tags expiring the entry; a burst at each deploy means the cache key churned
   ([page-speed.md](page-speed.md) has all three).
+- **Each real pick-histogram read logs `pick quality: reading the human pick
+  histogram from the database`**, for the same reason. It is read only when a
+  draft starts and shared for six hours, so expect it rarely; the same three
+  patterns mean the same three things.
 - **Middleware runs on every non-static request bar the crawler files,
   prefetches included**, so a
   cost added there is multiplied by all traffic, including crawlers and the

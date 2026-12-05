@@ -128,8 +128,8 @@ Two things dominate, and neither is the amount of data.
   last. **A card page's pairing rows come from the pool too**, through
   `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
   times a day, they were the largest egress line left once cube pages moved.
-  The popularity snapshot ([discovery.md](discovery.md)) and
-  `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
+  The popularity snapshot and the pick histogram ([discovery.md](discovery.md))
+  and `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
   **Not every memo should be**: what stays in-process only, and why, is in
   card-browser.md. A new candidate is a read that is large, the same for
   everyone, and tolerant of being hours old.

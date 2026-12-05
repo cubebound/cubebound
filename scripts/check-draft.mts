@@ -46,6 +46,15 @@ import {
 } from "../src/lib/draft/config";
 import { applyPick, createDraft, replay } from "../src/lib/draft/engine";
 import { draftmancerRating } from "../src/lib/draftmancer-export";
+import { collapseIdentityKey } from "../src/lib/card-ids";
+import {
+  blendQuality,
+  PICK_MIN_DRAFTERS,
+  pickQuality,
+  pickScore,
+  summarisePicks,
+  type PickHistogram,
+} from "../src/lib/draft/pick-quality";
 import {
   buildMainPool,
   generatePacks,
@@ -1403,6 +1412,96 @@ const typesIn = (packs: { type: string }[][][]) => {
     tookBest / firstPicks.length > (1 / 12) * 2 && tookBest / firstPicks.length <= 0.9,
     `bot 2 should favour the best-rated card, but not always take it (${tookBest} of 40)`,
   );
+
+
+  // --- Version 2: quality from human picks --------------------------------------
+  //
+  // A new draft freezes a quality per card built from when humans take it,
+  // shrunk toward the rarity rating by sample size (src/lib/draft/pick-quality.ts).
+  {
+    const enough = PICK_MIN_DRAFTERS;
+    const hist = (counts: [string, number, number, number][], drafters: [string, number][]): PickHistogram => ({
+      counts: counts.map(([key, packSize, pickNumber, n]) => ({ key, packSize, pickNumber, n })),
+      drafters: drafters.map(([key, d]) => ({ key, drafters: d })),
+    });
+
+    // Scores: first pick 1, forced last pick not a choice, pack size normalised.
+    expect(pickScore(0, 12) === 1, "a first pick scores 1");
+    expect(pickScore(11, 12) === null, "the forced last pick of a pack is not a choice");
+    expect(pickScore(0, 1) === null, "a one-card pack is not a choice");
+    expect(pickScore(12, 12) === null && pickScore(-1, 12) === null, "a pick outside the pack is ignored");
+    expect(pickScore(1, 6) === pickScore(2, 11), "the same relative position scores the same at any pack size");
+    expect(pickScore(10, 12)! > 0, "every voluntary pick scores above the forced one");
+
+    // The prior, exactly, with no evidence or too few people.
+    expect(blendQuality(undefined, 2.5) === 2.5, "no picks must give exactly the prior");
+    const fewPeople = summarisePicks(hist([["a|Unit", 12, 0, 500]], [["a|Unit", enough - 1]])).get("a|Unit");
+    expect(blendQuality(fewPeople, 1) === 1, "below the drafter floor a card rates as its rarity");
+    const onlyForced = summarisePicks(hist([["a|Unit", 12, 11, 50]], [["a|Unit", 9]]));
+    expect(!onlyForced.has("a|Unit"), "only forced picks must leave no evidence");
+
+    // Shrinkage: more first picks move a common steadily up, never past 4.
+    let last = 1;
+    let monotone = true;
+    for (const n of [1, 5, 20, 100, 1000, 100000]) {
+      const q = blendQuality(summarisePicks(hist([["a|Unit", 12, 0, n]], [["a|Unit", 9]])).get("a|Unit"), 1);
+      if (!(q > last) || q > 4) monotone = false;
+      last = q;
+    }
+    expect(monotone, "more evidence must move a rating monotonically toward what it shows, within 1 to 4");
+    const late = blendQuality(summarisePicks(hist([["a|Unit", 12, 10, 100000]], [["a|Unit", 9]])).get("a|Unit"), 4);
+    expect(late >= 1 && late < 1.5, `a card always taken late must end near 1 (${fmt3(late)})`);
+
+    // Row order and the split of one cell into several do not matter.
+    const rows: [string, number, number, number][] = [
+      ["a|Unit", 12, 0, 3], ["a|Unit", 12, 5, 4], ["a|Unit", 8, 2, 7], ["b|Spell", 12, 1, 9], ["a|Unit", 12, 0, 2],
+    ];
+    const ds: [string, number][] = [["a|Unit", 4], ["b|Spell", 5]];
+    const forward = JSON.stringify([...summarisePicks(hist(rows, ds))].sort());
+    const backward = JSON.stringify([...summarisePicks(hist([...rows].reverse(), [...ds].reverse()))].sort());
+    expect(forward === backward, "the summary must not depend on row order");
+
+    // Printings are one card: a "(Metal)" printing rates as the card it varies.
+    const plain = fixtureCard({ id: "P-1", name: "Blind Monk", type: "Unit", domains: ["Calm"] });
+    const metal = fixtureCard({ id: "P-1m", name: "Blind Monk (Metal)", type: "Unit", domains: ["Calm"] });
+    const both = pickQuality(hist([[collapseIdentityKey(plain), 12, 0, 200]], [[collapseIdentityKey(plain), 9]]), rarityQuality);
+    expect(both(plain) === both(metal) && both(plain) > rarityQuality(plain), "printings must share one pick rating");
+    expect(pickQuality(hist([], []), rarityQuality)(plain) === rarityQuality(plain), "no data at all is the rarity rating");
+
+    // End to end: commons the histogram says people take first, the bots take
+    // earlier than they do on rarity alone.
+    const loved = realistic.main
+      .map((e) => e.card)
+      .filter((c) => c.rarity === "Common" && c.domains.length === 1)
+      .slice(0, 40);
+    const lovedIds = new Set(loved.map((c) => c.id));
+    const histogram = hist(
+      loved.map((c) => [collapseIdentityKey(c), 12, 0, 120] as [string, number, number, number]),
+      loved.map((c) => [collapseIdentityKey(c), 12] as [string, number]),
+    );
+    const withPicks = pickQuality(histogram, rarityQuality);
+    const meanPosition = (qualityOf: QualityOf) => {
+      let sum = 0;
+      let n = 0;
+      for (let k = 0; k < 30; k++) {
+        const seed = `pick-quality-${k}`;
+        const dealt = generatePacks({ ...config, botVersion: 2 }, realistic, seed);
+        if (!dealt.ok) throw new Error(dealt.error);
+        let st = createDraft({ config: { ...config, botVersion: 2 }, packs: dealt.packs, seed, botInputs: frozenInputs(dealt.packs, qualityOf) });
+        const human = createRng(seed, "human-choices");
+        while (st.status === "active") {
+          const r = applyPick(st, human.pick(st.packs[0])!.id);
+          for (const p of r.picks) if (p.seat !== 0 && lovedIds.has(p.card.id)) { sum += p.pickNumber; n += 1; }
+          st = r.state;
+        }
+      }
+      return sum / Math.max(1, n);
+    };
+    const byRarity = meanPosition(rarityQuality);
+    const byPicks = meanPosition(withPicks);
+    console.log(`  pick data: favoured commons taken at pick ${fmt3(byRarity)} on rarity, ${fmt3(byPicks)} on picks`);
+    expect(byPicks < byRarity - 1, `bots must take cards humans favour earlier (${fmt3(byRarity)} -> ${fmt3(byPicks)})`);
+  }
 }
 
 console.log(
