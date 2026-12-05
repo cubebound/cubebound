@@ -89,9 +89,10 @@ open it rather than trusting this.
     on it. Merged `975f8e3`, `75d9933`, `3309b05`. It includes the 9 October
     to-do "stop a deploy from silently losing editor saves": a stale tab now
     says the site was updated, and its staged edits survive the reload
-    ([cube-editor.md](cube-editor.md)). The `proxy.ts` move is built but held
-    on branch `proxy-ts` until the owner has a Fluid Active CPU baseline
-    ([monitoring.md](monitoring.md)).
+    ([cube-editor.md](cube-editor.md)). The `proxy.ts` move was built on
+    a branch held for a Fluid Active CPU baseline, and dropped unmerged by the
+    owner on 5 December 2026; its last commit was `c25c788`
+    ([monitoring.md](monitoring.md) still lists the move as untried).
 6f. ✅ Feature cubes on the home page. Added to the build order unordered on 26
     September 2026 and pulled forward by the owner on 11 November 2026. Merged
     `f970223`, `6273731`: the most-followed cubes, the most-cubed cards and a hero that
