@@ -1,4 +1,5 @@
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "..";
 import { cards, cubeCards, cubes, draftPicks, drafts, users, type Draft } from "../schema";
@@ -13,56 +14,86 @@ import type { DraftCard, DraftPools, PoolEntry } from "@/lib/draft/packs";
  * draftable cards.
  */
 export async function getDraftPools(cubeId: string): Promise<DraftPools> {
+  // **The order is part of the deal.** `generatePacks` shuffles this list with
+  // a seeded RNG, so reordering it deals different packs from the same seed.
   const rows = await db
     .select({
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      domains: cards.domains,
+      ...draftCardColumns,
       section: cubeCards.section,
       quantity: cubeCards.quantity,
     })
     .from(cubeCards)
     .innerJoin(cards, eq(cards.id, cubeCards.cardId))
+    .leftJoin(baseCard, eq(baseCard.id, cards.baseId))
     .where(eq(cubeCards.cubeId, cubeId))
     .orderBy(asc(cards.id));
 
   const pools: DraftPools = { main: [], legends: [], battlefields: [] };
-  for (const row of rows) {
-    const entry: PoolEntry = {
-      card: { id: row.id, name: row.name, type: row.type, domains: row.domains },
-      quantity: row.quantity,
-    };
-    if (row.section === "main") pools.main.push(entry);
-    else if (row.section === "legends") pools.legends.push(entry);
-    else if (row.section === "battlefields") pools.battlefields.push(entry);
+  for (const { section, quantity, ...card } of rows) {
+    const entry: PoolEntry = { card, quantity };
+    if (section === "main") pools.main.push(entry);
+    else if (section === "legends") pools.legends.push(entry);
+    else if (section === "battlefields") pools.battlefields.push(entry);
   }
   return pools;
 }
 
-/** Card details for every id a draft dealt, so the UI can render them. */
+/**
+ * The base printing, for its rarity: Showcase and Promo are treatments rather
+ * than power tiers, so the bots rate a reprint as the card it reprints — the
+ * same look-through the Draftmancer export makes. A left join, so a missing
+ * base degrades the rating rather than dropping the card.
+ */
+const baseCard = alias(cards, "base");
+
+/**
+ * Copies per drafted section, for the settings panel's arithmetic: three rows
+ * where `getDraftPools` would send every card in the cube only to be added up.
+ * The same rows `getDraftPools` reads (an inner join, so a card missing from
+ * `cards` counts in neither).
+ */
+export async function countDraftPools(
+  cubeId: string,
+): Promise<{ main: number; legends: number; battlefields: number }> {
+  const rows = await db
+    .select({ poolSection: cubeCards.section, copies: sql<number>`sum(${cubeCards.quantity})::int` })
+    .from(cubeCards)
+    .innerJoin(cards, eq(cards.id, cubeCards.cardId))
+    .where(and(eq(cubeCards.cubeId, cubeId), inArray(cubeCards.section, ["main", "legends", "battlefields"])))
+    .groupBy(cubeCards.section);
+  const of = (section: string) => rows.find((r) => r.poolSection === section)?.copies ?? 0;
+  return { main: of("main"), legends: of("legends"), battlefields: of("battlefields") };
+}
+
+/** Every `DraftCard` field, selected once for both draft queries. */
+const draftCardColumns = {
+  id: cards.id,
+  name: cards.name,
+  type: cards.type,
+  domains: cards.domains,
+  energyCost: cards.energyCost,
+  /** Rebuilds a legend's full name on export — see `deckListName`. */
+  champion: cards.champion,
+  rarity: cards.rarity,
+  baseRarity: baseCard.rarity,
+  powerCost: cards.powerCost,
+};
+
+/** Card details for every id a draft dealt, so the UI can render them and the
+ *  bots can replay against them. */
 export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  energyCost: number | null;
-  powerCost: Record<string, number> | null;
-  /** Needed to rebuild a legend's full name on export — see `deckListName`. */
-  champion: string | null;
 }>> {
   if (ids.length === 0) return new Map();
   const rows = await db
     .select({
-      id: cards.id,
-      name: cards.name,
-      type: cards.type,
-      domains: cards.domains,
+      ...draftCardColumns,
       imageThumb: cards.imageThumb,
       imageFull: cards.imageFull,
-      energyCost: cards.energyCost,
-      powerCost: cards.powerCost,
-      champion: cards.champion,
     })
     .from(cards)
+    .leftJoin(baseCard, eq(baseCard.id, cards.baseId))
     .where(inArray(cards.id, [...new Set(ids)]));
 
   return new Map(rows.map((row) => [row.id, row]));
@@ -199,12 +230,24 @@ export async function listDraftsForUser(
   }));
 }
 
-export async function getDraftPicks(draftId: string) {
+/**
+ * The human seat's picks, in order, and only what the replay and the pool
+ * read. Every pick reads this twice (the action, then the page it
+ * revalidates), and the bots' rows are seven in eight of a draft's picks while
+ * nothing on the draft screen uses them: they are stored for comparing bot
+ * versions, not for replay. Reading them here was most of a draft's egress.
+ */
+export async function getHumanPicks(draftId: string, humanSeat: number) {
   return db
-    .select()
+    .select({
+      round: draftPicks.round,
+      pickNumber: draftPicks.pickNumber,
+      cardId: draftPicks.cardId,
+      board: draftPicks.board,
+    })
     .from(draftPicks)
-    .where(eq(draftPicks.draftId, draftId))
-    .orderBy(asc(draftPicks.round), asc(draftPicks.pickNumber), asc(draftPicks.seat));
+    .where(and(eq(draftPicks.draftId, draftId), eq(draftPicks.seat, humanSeat)))
+    .orderBy(asc(draftPicks.round), asc(draftPicks.pickNumber));
 }
 
 export async function recordPicks(

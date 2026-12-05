@@ -8,8 +8,10 @@
  * engine and the stored draft can never disagree about whose turn it is.
  */
 
-import { chooseBotPick, commitDomains } from "./bots";
+import type { BotCard } from "./bot-inputs";
+import { chooseBotPick, chooseBotPickV2, commitDomains } from "./bots";
 import {
+  botVersionOf,
   passDirectionForRound,
   validateDraftConfig,
   type DraftConfig,
@@ -34,6 +36,11 @@ export interface DraftState {
   /** Committed domains per seat; null until that seat's first pick. */
   committed: (string[] | null)[];
   status: "active" | "complete";
+  /**
+   * What version-2 bots read, frozen at draft start (see bot-inputs.ts).
+   * Absent for version 1, which reads only `DraftCard.domains`.
+   */
+  botInputs?: ReadonlyMap<string, BotCard>;
 }
 
 export interface AppliedPick {
@@ -62,11 +69,14 @@ export function createDraft({
   packs,
   seed,
   humanSeat = 0,
+  botInputs,
 }: {
   config: DraftConfig;
   packs: PackGrid;
   seed: string;
   humanSeat?: number;
+  /** Required for version 2, which must never fall back to live card data. */
+  botInputs?: ReadonlyMap<string, BotCard>;
 }): DraftState {
   // Directions are derived per round, so a draft can run any number of packs.
   // What can still be incoherent is the config itself.
@@ -76,6 +86,13 @@ export function createDraft({
   }
   if (humanSeat < 0 || humanSeat >= config.seats) {
     throw new Error(`humanSeat ${humanSeat} is outside 0..${config.seats - 1}`);
+  }
+  if (botVersionOf(config) === 2) {
+    // No snapshot, or one missing a dealt card, means the bots would have to
+    // guess, and a guess replays as a different draft. Refuse instead.
+    if (!botInputs) throw new Error("This draft's bot inputs are missing.");
+    const uncovered = packs.flat(2).find((card) => !botInputs.has(card.id));
+    if (uncovered) throw new Error(`This draft's bot inputs do not cover ${uncovered.id}.`);
   }
 
   return {
@@ -89,6 +106,7 @@ export function createDraft({
     pools: Array.from({ length: config.seats }, () => []),
     committed: Array.from({ length: config.seats }, () => null),
     status: "active",
+    botInputs,
   };
 }
 
@@ -134,18 +152,32 @@ export function applyPick(
     card: human,
   });
 
+  // The draft's own bot, never the newest: see `botVersion` in config.ts.
+  const version = botVersionOf(state.config);
+  // createDraft guarantees every dealt card is covered for version 2.
+  const asBot = (card: DraftCard) => state.botInputs!.get(card.id)!;
   for (let seat = 0; seat < state.config.seats; seat++) {
     if (seat === state.humanSeat) continue;
-    const choice = chooseBotPick(
-      packs[seat],
-      committed[seat],
-      state.seed,
-      state.round,
-      state.pickNumber,
-      seat,
-    );
-    if (!choice) continue;
-    takeFromPack(packs[seat], choice.id);
+    const choiceId =
+      version === 1
+        ? chooseBotPick(
+            packs[seat],
+            committed[seat],
+            state.seed,
+            state.round,
+            state.pickNumber,
+            seat,
+          )?.id
+        : chooseBotPickV2(
+            packs[seat].map(asBot),
+            pools[seat].map(asBot),
+            state.seed,
+            state.round,
+            state.pickNumber,
+            seat,
+          )?.id;
+    if (choiceId === undefined) continue;
+    const choice = takeFromPack(packs[seat], choiceId)!;
     pools[seat].push(choice);
     if (committed[seat] === null) committed[seat] = commitDomains(choice);
     picks.push({ seat, round: state.round, pickNumber: state.pickNumber, card: choice });

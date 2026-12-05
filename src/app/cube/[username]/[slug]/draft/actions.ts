@@ -14,12 +14,20 @@ import {
   recordPicks,
   setPickBoard,
 } from "@/db/queries/drafts";
+import { getPickStats } from "@/db/queries/discovery";
 import type { Cube, Draft, User } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseCube, suspensionError } from "@/lib/cube-access";
-import { readDraftConfig, validateDraftConfig } from "@/lib/draft/config";
+import { buildBotInputs, rarityQuality } from "@/lib/draft/bot-inputs";
+import {
+  BOT_INPUTS_KEY,
+  CURRENT_BOT_VERSION,
+  readDraftConfig,
+  validateDraftConfig,
+} from "@/lib/draft/config";
 import { applyPick } from "@/lib/draft/engine";
 import { generatePacks } from "@/lib/draft/packs";
+import { pickQuality } from "@/lib/draft/pick-quality";
 
 import { restoreDraftState } from "./state";
 
@@ -88,7 +96,14 @@ export async function startDraftAction(
   const problems = validateDraftConfig(config);
   if (problems.length > 0) return { error: problems[0].message };
 
-  const pools = await getDraftPools(allowed.cube.id);
+  // The pick stats is read here and nowhere per pick: the draft freezes
+  // the quality it yields, so this is the only moment it matters. Null (the
+  // read failed with nothing cached) rates by rarity alone rather than
+  // refusing to start a draft over a statistic.
+  const [pools, stats] = await Promise.all([
+    getDraftPools(allowed.cube.id),
+    getPickStats(),
+  ]);
   const seed = crypto.randomUUID();
   const generated = generatePacks(config, pools, seed);
   if (!generated.ok) return { error: generated.error };
@@ -98,8 +113,18 @@ export async function startDraftAction(
     drafterId: allowed.profile.id,
     seed,
     // Snapshotted so a cube edited mid-draft — or different settings next
-    // time — cannot change what was dealt.
-    config: { ...config },
+    // time — cannot change what was dealt. The bot version is stamped here,
+    // by the server, so the draft replays with the bot it was dealt against,
+    // and what those bots know about each card is frozen beside it, so a sync
+    // cannot change a bot pick after the fact.
+    config: {
+      ...config,
+      botVersion: CURRENT_BOT_VERSION,
+      [BOT_INPUTS_KEY]: buildBotInputs(
+        generated.packs,
+        stats ? pickQuality(stats, rarityQuality) : rarityQuality,
+      ),
+    },
     packs: generated.packs.map((round) => round.map((pack) => pack.map((c) => c.id))),
     seats: config.seats,
     humanSeat: 0,

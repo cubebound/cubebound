@@ -1,9 +1,14 @@
-import { getDraftCards, getDraftPicks } from "@/db/queries/drafts";
+import { getDraftCards, getHumanPicks } from "@/db/queries/drafts";
 import type { Draft } from "@/db/schema";
-import { DEFAULT_DRAFT_CONFIG, type DraftConfig } from "@/lib/draft/config";
-import { createDraft, type DraftState } from "@/lib/draft/engine";
+import { readBotInputs } from "@/lib/draft/bot-inputs";
+import {
+  BOT_INPUTS_KEY,
+  botVersionOf,
+  storedDraftConfig,
+  type DraftConfig,
+} from "@/lib/draft/config";
+import { applyPick, createDraft, type DraftState } from "@/lib/draft/engine";
 import type { DraftCard, PackGrid } from "@/lib/draft/packs";
-import { applyPick } from "@/lib/draft/engine";
 
 /**
  * Rebuilding live draft state from the stored row.
@@ -16,10 +21,6 @@ import { applyPick } from "@/lib/draft/engine";
 export type DetailedCard = DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-  energyCost: number | null;
-  powerCost: Record<string, number> | null;
-  /** Needed to rebuild a legend's full name on export — see `deckListName`. */
-  champion: string | null;
 };
 
 /** Turns the stored id grid back into cards the engine can work with. */
@@ -39,12 +40,7 @@ export function hydratePacks(
 
 /** Config as stored, falling back to the current defaults for older rows. */
 export function configFrom(draft: Draft): DraftConfig {
-  const stored = draft.config as Partial<DraftConfig> | null;
-  return {
-    ...DEFAULT_DRAFT_CONFIG,
-    ...(stored ?? {}),
-    passDirections: stored?.passDirections ?? DEFAULT_DRAFT_CONFIG.passDirections,
-  };
+  return storedDraftConfig(draft.config);
 }
 
 export interface RestoredDraft {
@@ -52,7 +48,7 @@ export interface RestoredDraft {
   cardsById: Map<string, DetailedCard>;
   /** The human's picks in order, already read for the replay, so the page
    *  builds the pool from these rather than reading them a second time. */
-  humanPicks: Awaited<ReturnType<typeof getDraftPicks>>;
+  humanPicks: Awaited<ReturnType<typeof getHumanPicks>>;
 }
 
 /**
@@ -68,7 +64,10 @@ export async function restoreDraftState(
 ): Promise<RestoredDraft | { error: string }> {
   const ids = draft.packs.flat().flat();
   // Independent reads, so one round trip rather than two in a row.
-  const [cardsById, picks] = await Promise.all([getDraftCards(ids), getDraftPicks(draft.id)]);
+  const [cardsById, humanPicks] = await Promise.all([
+    getDraftCards(ids),
+    getHumanPicks(draft.id, draft.humanSeat),
+  ]);
 
   const missing = ids.filter((id) => !cardsById.has(id));
   if (missing.length > 0) {
@@ -80,20 +79,46 @@ export async function restoreDraftState(
   }
 
   const config = configFrom(draft);
-  let state = createDraft({
-    config,
-    packs: hydratePacks(draft.packs, cardsById),
-    seed: draft.seed,
-    humanSeat: draft.humanSeat,
-  });
+  // Version 2 replays from the card inputs frozen at draft start, never from
+  // the live rows above, which only render. A version-2 draft without a sound
+  // snapshot cannot be replayed honestly, so it is not replayed at all.
+  let botInputs;
+  if (botVersionOf(config) === 2) {
+    botInputs = readBotInputs(draft.config[BOT_INPUTS_KEY], draft.packs);
+    if (!botInputs) {
+      return {
+        error:
+          "This draft's saved bot data is missing or damaged, so it can't be resumed. " +
+          "Start a new one from the cube.",
+      };
+    }
+  }
 
-  const humanPicks = picks
-    .filter((pick) => pick.seat === draft.humanSeat)
-    .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
-
-  for (const pick of humanPicks) {
-    if (state.status === "complete") break;
-    state = applyPick(state, pick.cardId).state;
+  // Already the human seat only, in pick order (`getHumanPicks`).
+  // A stored pick that is no longer in its pack means the replay has diverged
+  // from the draft as it was played: card data version 1 reads changed under
+  // it, or a build replayed it with the wrong bot. Say so rather than landing
+  // on the error page. `createDraft` is inside for the same reason: it throws
+  // on a config or snapshot it cannot honour.
+  let state: DraftState;
+  try {
+    state = createDraft({
+      config,
+      packs: hydratePacks(draft.packs, cardsById),
+      seed: draft.seed,
+      humanSeat: draft.humanSeat,
+      botInputs,
+    });
+    for (const pick of humanPicks) {
+      if (state.status === "complete") break;
+      state = applyPick(state, pick.cardId).state;
+    }
+  } catch {
+    return {
+      error:
+        "This draft can't be rebuilt as it was played, so it can't be resumed. " +
+        "Start a new one from the cube.",
+    };
   }
 
   return { state, cardsById, humanPicks };

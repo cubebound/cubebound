@@ -1,10 +1,11 @@
 import { and, desc, eq, exists, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import * as Sentry from "@sentry/nextjs";
+import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "..";
 import { sharedCache } from "../cache";
-import { cards, cubeCards, cubeFollows, cubes, users } from "../schema";
+import { cards, cubeCards, cubeFollows, cubes, draftPicks, drafts, users } from "../schema";
 import { collapseKeyOf, realCard } from "./cards";
 import { cubeCoverImageSql, type CubeVisibility } from "./cubes";
 import {
@@ -13,6 +14,7 @@ import {
   STATS_MIN_CARDS,
   summarise,
 } from "@/lib/card-popularity";
+import type { PickStats } from "@/lib/draft/pick-quality";
 import { memoize } from "@/lib/memo";
 
 /**
@@ -472,6 +474,128 @@ export async function getCardPopularity(): Promise<PopularitySnapshot> {
  */
 export function resetCardPopularityMemo(): void {
   popularityMemo.reset();
+}
+
+/**
+ * When humans take each card, aggregated per card: the input to the version-2
+ * bots' quality and the Draftmancer export's rating
+ * (src/lib/draft/pick-quality.ts).
+ *
+ * Here rather than in drafts.ts because it is a sitewide statistic like card
+ * popularity, and the moderation rules are the same ones, applied through
+ * `conditions()`:
+ *  - **hidden cubes and cubes of suspended owners do not count**, and private
+ *    cubes do, as for popularity: they are most of what gets drafted;
+ *  - **a suspended drafter's picks do not count**, the one rule popularity has
+ *    no need of, through the `drafter` alias, since `users` is the cube owner.
+ *  - **Human seats only**, joined on `seat = human_seat`: bot picks are the
+ *    bots' opinion.
+ * Legends and battlefields are left out: their quality is never read.
+ *
+ * **Aggregated in SQL, one row per card**, because this is egress: per card
+ * and pick position it was ten or more rows a card. The aggregate is
+ * `statsFromPicks` in pick-quality.ts, which `check:pool` holds this to on
+ * real rows: forced picks (the last of a pack, any one-card pack) dropped,
+ * `pickScore` summed, distinct drafters counted over the voluntary picks.
+ * Pack size comes from the deal itself, not the config, which an older row may
+ * not carry. No user ids leave the database, so the shared entry holds
+ * nothing personal.
+ */
+const drafter = alias(users, "drafter");
+
+export async function readPickStats(): Promise<PickStats> {
+  const key = collapseKeyOf(cards.name, cards.type);
+  const packSize = sql`jsonb_array_length("drafts"."packs"->0->0)`;
+  const rows = await db
+    .select({
+      statKey: sql<string>`${key}`,
+      picks: sql<number>`count(*)::int`,
+      scoreSum: sql<number>`sum(1 - "draft_picks"."pick_number"::float8 / (${packSize} - 1))`.mapWith(Number),
+      drafters: sql<number>`count(distinct "drafts"."drafter_id")::int`,
+    })
+    .from(draftPicks)
+    .innerJoin(drafts, and(eq(drafts.id, draftPicks.draftId), eq(draftPicks.seat, drafts.humanSeat)))
+    .innerJoin(cards, eq(cards.id, draftPicks.cardId))
+    .innerJoin(cubes, eq(cubes.id, drafts.cubeId))
+    .innerJoin(users, eq(users.id, cubes.ownerId))
+    .innerJoin(drafter, eq(drafter.id, drafts.drafterId))
+    .where(
+      and(
+        conditions({ includeNonPublic: true }),
+        isNull(drafter.suspendedAt),
+        ne(cards.type, "Legend"),
+        ne(cards.type, "Battlefield"),
+        // Voluntary picks only: `pickScore` returns null for the rest.
+        sql`${packSize} > 1`,
+        sql`"draft_picks"."pick_number" < ${packSize} - 1`,
+      ),
+    )
+    .groupBy(key);
+
+  return {
+    cards: rows.map((r) => ({ key: r.statKey, picks: r.picks, scoreSum: r.scoreSum, drafters: r.drafters })),
+  };
+}
+
+/**
+ * Six hours shared, five minutes per instance. A pick order over hundreds of
+ * drafts does not move by the hour, and it is read only when a draft starts.
+ */
+const PICK_STATS_TTL_MS = 6 * 60 * 60_000;
+const PICK_STATS_LOCAL_TTL_MS = 5 * 60_000;
+const PICK_STATS_STALE_RETRY_MS = 30_000;
+
+/** Shared across instances; errors reported here because Next swallows a
+ *  failed background refresh, and one log line per real database read. */
+const readSharedPickStats = sharedCache(
+  async () => {
+    try {
+      console.info("pick quality: reading per-card human pick stats from the database");
+      return { readAt: Date.now(), stats: await readPickStats() };
+    } catch (error) {
+      Sentry.captureException(error);
+      throw error;
+    }
+  },
+  ["pick-stats", "v1"],
+  { revalidate: PICK_STATS_TTL_MS / 1000, tags: ["pick-stats"], warnAboveBytes: 1_500_000 },
+);
+
+/** In front of the shared layer, sharing an in-flight read, with the same
+ *  short hold of a stale value as `popularityMemo` and for the same reason. */
+const pickStatsMemo = memoize(
+  PICK_STATS_LOCAL_TTL_MS,
+  () => readSharedPickStats(),
+  {
+    ttlFor: (value) =>
+      Date.now() - value.readAt < PICK_STATS_TTL_MS
+        ? PICK_STATS_LOCAL_TTL_MS
+        : PICK_STATS_STALE_RETRY_MS,
+    onStaleError: (error) => {
+      Sentry.captureException(error);
+      console.error("pick quality refresh failed; serving the previous stats", error);
+    },
+  },
+);
+
+/**
+ * The pick stats, or **null when there is none to be had**. A draft start
+ * must never fail on a statistic: null means the draft rates by rarity alone,
+ * and the failure has already gone to Sentry.
+ */
+export async function getPickStats(): Promise<PickStats | null> {
+  try {
+    return (await pickStatsMemo.get()).stats;
+  } catch (error) {
+    Sentry.captureException(error);
+    console.error("pick quality unavailable; this draft rates cards by rarity", error);
+    return null;
+  }
+}
+
+/** Forget the stats. **For checks only**, as `resetCardPopularityMemo`. */
+export function resetPickStatsMemo(): void {
+  pickStatsMemo.reset();
 }
 
 export async function countCubes(options: CubeSearchOptions = {}): Promise<number> {

@@ -20,7 +20,7 @@
  * guarding: the regression to prevent is someone removing the pool bounds or
  * the memo, and both of those are checkable directly and deterministically.
  *
- * Needs a database for the memo assertions, but issues nine reads, not 240.
+ * Needs a database for the memo assertions, but issues eleven reads, not 240.
  *
  *   npm run check:pool
  */
@@ -33,9 +33,18 @@ import {
   readRepresentativeCardsByKeys,
   searchCards,
 } from "../src/db/queries/cards";
+import { sql } from "drizzle-orm";
+
+import { db } from "../src/db";
 import { collapseIdentityKey } from "../src/lib/card-ids";
+import { statsFromPicks } from "../src/lib/draft/pick-quality";
 import { memoize } from "../src/lib/memo";
-import { getCardPopularity, resetCardPopularityMemo } from "../src/db/queries/discovery";
+import {
+  getCardPopularity,
+  getPickStats,
+  resetCardPopularityMemo,
+  resetPickStatsMemo,
+} from "../src/db/queries/discovery";
 
 const failures: string[] = [];
 const expect = (ok: boolean, message: string) => {
@@ -160,6 +169,83 @@ try {
       "fires the whole-table read once per request in flight",
   );
 
+  // ---- the pick stats: memoised, shared in flight, and right -------------
+  // Read at a draft start and on a Draftmancer download, over every human pick
+  // on the site, so it gets the popularity read's treatment. A null means the
+  // read failed and a draft would quietly rate by rarity: a failure here.
+  resetPickStatsMemo();
+  const statsCalls = await Promise.all(Array.from({ length: 6 }, () => getPickStats()));
+  expect(statsCalls[0] !== null, "getPickStats() returned null: its read failed (see the error above)");
+  expect(
+    statsCalls.every((h) => h === statsCalls[0]),
+    "six concurrent getPickStats() calls from cold returned more than one object: " +
+      "the in-flight read must be shared",
+  );
+  const warmStart = Date.now();
+  await getPickStats();
+  expect(Date.now() - warmStart < 5, "getPickStats must be memoised");
+  const stats = statsCalls[0];
+  if (stats) {
+    expect(
+      stats.cards.every(
+        (c) =>
+          typeof c.picks === "number" &&
+          typeof c.scoreSum === "number" &&
+          Number.isFinite(c.scoreSum) &&
+          typeof c.drafters === "number",
+      ),
+      "pick stats must decode as numbers, or the arithmetic concatenates strings",
+    );
+    expect(
+      stats.cards.every((row) => /.\|[A-Z][a-z]+$/.test(row.key)),
+      "pick stats keys must read `name|Type`, the collapse key pick-quality.ts looks up",
+    );
+
+    // The SQL aggregate against its TypeScript twin, on every real human pick.
+    // The filters are restated here on purpose, as check:printings restates
+    // the token rule: an independent copy is what catches the reader drifting.
+    const raw = await db.execute<{
+      name: string;
+      type: string;
+      pack_size: number;
+      pick_number: number;
+      drafter_id: string;
+    }>(sql`
+      select c.name, c.type, jsonb_array_length(d.packs->0->0)::int as pack_size,
+             p.pick_number, d.drafter_id::text as drafter_id
+        from draft_picks p
+        join drafts d on d.id = p.draft_id and p.seat = d.human_seat
+        join cards c on c.id = p.card_id
+        join cubes cu on cu.id = d.cube_id
+        join users o on o.id = cu.owner_id
+        join users dr on dr.id = d.drafter_id
+       where cu.hidden_at is null and o.suspended_at is null and dr.suspended_at is null
+         and c.type not in ('Legend', 'Battlefield')`);
+    const reference = statsFromPicks(
+      [...raw].map((r) => ({
+        key: collapseIdentityKey(r),
+        packSize: Number(r.pack_size),
+        pickNumber: Number(r.pick_number),
+        drafterId: r.drafter_id,
+      })),
+    );
+    const byKey = new Map(stats.cards.map((c) => [c.key, c]));
+    const disagree = reference.cards.filter((ref) => {
+      const got = byKey.get(ref.key);
+      return (
+        !got ||
+        got.picks !== ref.picks ||
+        got.drafters !== ref.drafters ||
+        Math.abs(got.scoreSum - ref.scoreSum) > 1e-9
+      );
+    });
+    expect(
+      disagree.length === 0 && reference.cards.length === stats.cards.length,
+      `readPickStats disagrees with statsFromPicks on ${disagree.length} card(s) ` +
+        `(${stats.cards.length} rows against ${reference.cards.length}): first ${JSON.stringify(disagree[0])}`,
+    );
+  }
+
   // ---- a stale shared snapshot is held briefly, not refused --------------
   // Refusing it sent every request back to the shared layer, and each started
   // its own database read until the refresh landed: ~85 reads a day in
@@ -223,6 +309,12 @@ try {
   expect(
     /sharedCache\([\s\S]{0,200}readCubeCardSets\(\)/.test(discoverySource),
     "readCubeCardSets must be read through sharedCache (src/db/cache.ts)",
+  );
+  expect(
+    /sharedCache\([\s\S]{0,250}readPickStats\(\)/.test(discoverySource) &&
+      /ttlFor:[\s\S]{0,200}PICK_STATS_STALE_RETRY_MS/.test(discoverySource),
+    "readPickStats must be read through sharedCache, with its memo holding a stale " +
+      "value for PICK_STATS_STALE_RETRY_MS via ttlFor",
   );
 
   // ---- a bad read is never cached --------------------------------------

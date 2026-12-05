@@ -51,8 +51,8 @@ as a convenience. **Stubs are pointers and hold no rules of their own.**
 cube, search and add cards, view it by domain/cost/type, and share a public URL
 anyone can browse and clone.
 
-**[docs/roadmap-and-status.md](docs/roadmap-and-status.md) is the way in to the
-build order**, and it links the live doc that is authoritative. What has shipped
+**[docs/roadmap-and-status.md](docs/roadmap-and-status.md) is the
+build order**, and its only authoritative copy. What has shipped
 and what comes next live there, never here, so this file cannot drift from them.
 
 **Do NOT build ahead of that order, and read it before starting anything new.**
@@ -105,7 +105,7 @@ Riftbound is NOT Magic. Key differences that must be reflected in the schema and
   filtering by type must read both columns; `type = 'Champion Unit'` matches
   nothing. Observed supertypes: Champion, Signature, Basic, Token.
 - **Costs**: cards have an **energy** cost (generic) and may have a **power** cost (domain-specific pips). Units have **might** (combat stat).
-- **Legends**: a player's identity card; determines 2 accessible domains. Champions and Signature Spells are tied to specific champions via the `champion` column.
+- **Legends**: a player's identity card; determines 2 accessible domains. Champion units and legends name their champion in the `champion` column; a Signature card (spell, gear or unit) names it only in `tags`.
 - **Constructed decks**: main deck + separate rune deck + legend + battlefields. Cube drafting conventions are still community-defined; common house rules draft legends in a separate first phase, then the main cube.
 
 

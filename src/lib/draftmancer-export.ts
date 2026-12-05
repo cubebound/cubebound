@@ -6,8 +6,8 @@
  * has never heard of: a `[CustomCards]` block defines cards by name, type and
  * image URL, and the sheets below reference them by name. Cubecana already
  * runs Lorcana cubes through it this way. Since our own drafting is solo
- * against deliberately dumb bots, this is how a cube gets drafted by eight
- * actual people today.
+ * against heuristic bots, this is how a cube gets drafted by eight actual
+ * people today.
  *
  * The file has four parts and the order matters — `[CustomCards]` must come
  * first, and `[Settings]` before the sheets:
@@ -69,6 +69,7 @@ import {
   draftmancerSheetNeeded,
   type DraftConfig,
 } from "./draft/config";
+import { pickQuality, type PickStats } from "./draft/pick-quality";
 import { titleCase } from "./riftbound";
 import { rulesTextToPlain } from "./rules-text";
 
@@ -147,6 +148,11 @@ export function draftmancerRarity(
  * and 339 Promo rows sat in real cubes when this was written (the promo sets
  * are retired now, but drafts that dealt one still export). 2 is the middle of the
  * 1–4 range actually in use, so it is neither favoured nor buried.
+ *
+ * **Our own version-2 bots start from this too**: it is the quality a new
+ * draft freezes into its bot inputs (src/lib/draft/bot-inputs.ts). Frozen
+ * means a retune here reaches only drafts started after it, never one already
+ * played, so it changes the bots without breaking a replay.
  */
 const RARITY_RATING: Record<DraftmancerRarity, number> = {
   common: 1,
@@ -160,6 +166,37 @@ export function draftmancerRating(
   card: Pick<DraftmancerSourceCard, "rarity" | "baseRarity">,
 ): number {
   return RARITY_RATING[draftmancerRarity(card)];
+}
+
+/** The step the file's ratings are rounded to: see `exportRating`. */
+export const EXPORT_RATING_STEP = 0.5;
+
+/**
+ * The `rating` the file carries: how early humans on this site pick a card
+ * (src/lib/draft/pick-quality.ts), shrunk toward `draftmancerRating`, and
+ * exactly that rarity rating with no pick stats or too little data. `rarity`
+ * stays the tier, so from here on the two can differ, deliberately: rarity is
+ * what Draftmancer shows and slots by, rating is only bot pick order.
+ *
+ * **Rounded to half steps, on purpose.** Draftmancer's simple bot scores a
+ * card as its rating plus a bonus per picked card sharing one of its colours,
+ * and takes the best score, breaking ties at random (`Bot.ts` in its source).
+ * Our cards carry no colours (see the top of this file), so the score is the
+ * rating alone. Whole-number tiers leave several cards tied at the top of most
+ * packs, and that random tie-break is the only variety those bots have; a
+ * fully fractional blend would remove nearly every tie and make every bot
+ * seat take the same card from the same pack. Half steps keep ties while
+ * still letting a card people favour or pass move a step from its rarity.
+ * Draftmancer accepts any number for `rating`, and its scale (0 to 5) does not
+ * matter: its bots only compare ratings with each other.
+ */
+export function exportRating(
+  stats: PickStats | null,
+): (card: DraftmancerSourceCard) => number {
+  const quality = stats
+    ? pickQuality<DraftmancerSourceCard>(stats, draftmancerRating)
+    : draftmancerRating;
+  return (card) => Math.round(quality(card) / EXPORT_RATING_STEP) * EXPORT_RATING_STEP;
 }
 
 /**
@@ -254,6 +291,7 @@ interface DraftmancerCustomCard {
 function customCard(
   card: DraftmancerSourceCard,
   name: string,
+  rating: (card: DraftmancerSourceCard) => number,
 ): DraftmancerCustomCard {
   const image = cardFull(card.imageFull);
   const oracle = oracleText(card);
@@ -267,7 +305,7 @@ function customCard(
     collector_number: card.collectorNo,
     rarity: draftmancerRarity(card),
     ...(card.domains.length > 0 ? { subtypes: card.domains.map(titleCase) } : {}),
-    rating: draftmancerRating(card),
+    rating: rating(card),
     ...(oracle ? { oracle_text: oracle } : {}),
   };
 }
@@ -507,6 +545,9 @@ export interface DraftmancerExportOptions {
   config?: DraftConfig;
   /** Written to `[Settings].name`, so the cube is identifiable in Draftmancer. */
   cubeName?: string;
+  /** Human pick data for the cards' ratings (`exportRating`). Absent or null
+   *  rates by rarity alone. */
+  pickStats?: PickStats | null;
 }
 
 /**
@@ -527,8 +568,9 @@ export interface DraftmancerExportOptions {
  */
 export function toDraftmancerCubeFile(
   cards: DraftmancerSourceCard[],
-  { config = DEFAULT_DRAFT_CONFIG, cubeName }: DraftmancerExportOptions = {},
+  { config = DEFAULT_DRAFT_CONFIG, cubeName, pickStats = null }: DraftmancerExportOptions = {},
 ): DraftmancerCubeFile {
+  const rating = exportRating(pickStats);
   const plan = draftmancerPlan(cards, config);
 
   const drafted = cards.filter((card) => DRAFTED_SECTIONS.includes(card.section));
@@ -591,7 +633,7 @@ export function toDraftmancerCubeFile(
   const sections = [
     "[CustomCards]",
     JSON.stringify(
-      drafted.map((card) => customCard(card, names.get(card.id)!)),
+      drafted.map((card) => customCard(card, names.get(card.id)!, rating)),
       null,
       2,
     ),

@@ -101,9 +101,9 @@ export function StartDraft({
   const [pending, startTransition] = useTransition();
   const [config, setConfig] = useState<DraftConfig>(DEFAULT_DRAFT_CONFIG);
   // Draftmancer leads, and is the default. Drafting a cube with other people is
-  // the thing people want; the bots are what we can offer on our own, and
-  // milestone A calls them deliberately dumb. Whichever tab is first should be
-  // the one that opens, or the highlighted tab is the second one.
+  // the thing people want; the bots are what we can offer on our own, and they
+  // are simple heuristics. Whichever tab is first should be the one that
+  // opens, or the highlighted tab is the second one.
   const [tab, setTab] = useState<"bots" | "draftmancer" | "pack">("draftmancer");
 
   // The settings panel computes this too, but the button needs its own answer:

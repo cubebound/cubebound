@@ -6,7 +6,7 @@ import type { PoolCounts } from "@/components/draft-settings";
 
 import {
   getDraft,
-  getDraftPools,
+  countDraftPools,
   getLatestDraft,
   listDraftsForUser,
 } from "@/db/queries/drafts";
@@ -40,12 +40,8 @@ function toTile(card: DetailedCard): DraftTile {
  * rule is written once rather than once per caller.
  */
 async function poolCounts(cubeId: string): Promise<PoolCounts> {
-  const pools = await getDraftPools(cubeId);
-  return {
-    main: pools.main.reduce((n, e) => n + e.quantity, 0),
-    legends: pools.legends.reduce((n, e) => n + e.quantity, 0),
-    battlefields: pools.battlefields.reduce((n, e) => n + e.quantity, 0),
-  };
+  // Counted in the database: the panel needs three totals, not the cards.
+  return countDraftPools(cubeId);
 }
 
 export default async function DraftPage({
@@ -237,7 +233,12 @@ export default async function DraftPage({
         <PickScreen
           draftId={draft.id}
           returnPath={draftPath}
-          pack={(state.packs[state.humanSeat] ?? []).map((card) => toTile(card as DetailedCard))}
+          pack={(state.packs[state.humanSeat] ?? []).flatMap((card) => {
+            // The live row, by id: tiles show today's card data, whatever
+            // the bots were frozen with.
+            const live = cardsById.get(card.id);
+            return live ? [toTile(live)] : [];
+          })}
           pool={pool}
           round={state.round}
           pickNumber={state.pickNumber}

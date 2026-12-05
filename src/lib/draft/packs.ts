@@ -18,12 +18,35 @@ import {
 } from "./config";
 import { createRng, shuffle } from "./rng";
 
-/** The card identity a draft carries around. */
+/**
+ * The card a draft carries around.
+ *
+ * Dealing reads only `id` and `type`. The fields past `domains` are for the
+ * bots and the export, and every one is **required**, so a query that forgets
+ * a column fails to compile rather than quietly handing the bots a neutral
+ * card — the reasoning the Draftmancer export applies to rarity.
+ *
+ * These are live rows from `cards`. Version-1 bots read `domains` from them on
+ * every replay; version-2 bots never see a `DraftCard` at all, only the
+ * `BotCard` frozen from one when the draft started (bot-inputs.ts).
+ */
 export interface DraftCard {
   id: string;
   name: string;
   type: string;
   domains: string[];
+  energyCost: number | null;
+  /** A legend's champion, which rebuilds its full name on export. */
+  champion: string | null;
+  rarity: string;
+  /** The base printing's rarity, so a Showcase or Promo rates as what it is. */
+  baseRarity: string | null;
+  /**
+   * Power pips, as stored: `{ fury: 2 }` for a single-domain card, `{ any: 2 }`
+   * otherwise, because our sources give one total, not a split per domain
+   * (`buildPowerCost` in scripts/card-sources/types.ts).
+   */
+  powerCost: Record<string, number> | null;
 }
 
 /** One cube row: a card and how many copies the cube holds in that section. */

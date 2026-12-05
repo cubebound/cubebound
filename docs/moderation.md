@@ -66,6 +66,16 @@ moderator role beyond it yet.
   statistic deliberately on a moderation action, with `revalidateTag` and the
   memo, is a choice not yet made, for a percentage nobody can trace back to a
   cube.
+- **The pick statistics the bots rate cards by obey the same rules, plus one.**
+  `readPickStats` goes through `conditions({ includeNonPublic: true })`, so
+  picks in a hidden cube or a suspended owner's cube do not count and picks in
+  a private cube do; and **a suspended drafter's picks do not count either**,
+  through a `drafter` alias of `users`, since `users` there is the cube owner.
+  A miss here would be even less visible than a percentage, because it would
+  only move what bots take. **The values are frozen into each draft at its
+  start** ([draft.md](draft.md)), so a later moderation action changes drafts
+  started after it and never one already played. `check:moderation` asserts
+  each exclusion end to end, and that undoing it restores the pick.
 - **`moderation_log` is outside every cascade.** `actor_id` sets null and
   `target_id` is deliberately not a foreign key, because the record has to
   outlive both the moderator and the thing acted on; `snapshot` is the only

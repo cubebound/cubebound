@@ -64,6 +64,32 @@ export interface DraftConfig {
    * against exactly the directions they were dealt with.
    */
   passDirections?: PassDirection[];
+  /**
+   * Which bot drafted this draft's other seats.
+   *
+   * **Absent means 1, the original bot, and that is load-bearing.** A draft is
+   * rebuilt by replaying the human's picks, and the bots' picks are recomputed
+   * rather than stored as input, so a draft must replay with the bot it was
+   * dealt against or the packs the human saw would change under them and a
+   * stored pick could vanish from its pack. Every draft created before bots
+   * were versioned has no key and stays on version 1 forever.
+   *
+   * Stamped by the server when a draft starts, never read from a browser —
+   * `readDraftConfig` ignores it, for the reason it ignores `passDirections` —
+   * and **never** put in `DEFAULT_DRAFT_CONFIG`, which stored configs are
+   * spread over: a default here would move every old draft onto the new bot.
+   */
+  botVersion?: BotVersion;
+}
+
+export type BotVersion = 1 | 2;
+
+/** The bot a newly started draft gets. */
+export const CURRENT_BOT_VERSION: BotVersion = 2;
+
+/** The bot a draft replays with: its stored version, or the original. */
+export function botVersionOf(config: DraftConfig): BotVersion {
+  return config.botVersion ?? 1;
 }
 
 export const DEFAULT_PACKS_PER_PLAYER = 3;
@@ -89,7 +115,8 @@ export const DEFAULT_DRAFT_CONFIG: DraftConfig = {
  *
  * Field by field rather than a spread, so a caller cannot smuggle in extra keys
  * that would be snapshotted into `drafts.config` and read back later — most
- * pointedly `passDirections`, which would let them pin the passing order.
+ * pointedly `passDirections`, which would let them pin the passing order, and
+ * `botVersion`, which would let them choose how their draft replays.
  *
  * Lives here rather than beside the draft action because two callers need it:
  * the start action, reading a form, and the Draftmancer export route, reading a
@@ -119,6 +146,36 @@ export function readDraftConfig(input: unknown): DraftConfig {
     ),
     shuffleLegendsIntoPacks: flag("shuffleLegendsIntoPacks"),
     shuffleBattlefieldsIntoPacks: flag("shuffleBattlefieldsIntoPacks"),
+  };
+}
+
+/**
+ * Where `drafts.config` holds the version-2 bots' frozen card inputs
+ * (src/lib/draft/bot-inputs.ts). It sits beside the config in the same jsonb
+ * rather than in `DraftConfig`: it is data about the deal, not a setting, and
+ * keeping it out of the type keeps it out of validation and every reader of a
+ * config. Declared here rather than in bot-inputs.ts so this module imports
+ * nothing that imports it back.
+ */
+export const BOT_INPUTS_KEY = "botInputs";
+
+/**
+ * A draft's config as stored, filled from the defaults for older rows.
+ *
+ * Unlike `readDraftConfig` this **trusts** its input: it is our own snapshot,
+ * written by the server at draft start, so `passDirections` and `botVersion`
+ * are kept exactly as stored. The bot inputs stored beside it are dropped, so
+ * they never ride along inside a `DraftConfig`. Pure and here rather than
+ * beside the page, so `check:draft` can prove an old snapshot replays with the
+ * old bot.
+ */
+export function storedDraftConfig(stored: unknown): DraftConfig {
+  const config = { ...((stored ?? {}) as Partial<DraftConfig> & Record<string, unknown>) };
+  delete config[BOT_INPUTS_KEY];
+  return {
+    ...DEFAULT_DRAFT_CONFIG,
+    ...config,
+    passDirections: config.passDirections ?? DEFAULT_DRAFT_CONFIG.passDirections,
   };
 }
 
@@ -238,6 +295,15 @@ export function validateDraftConfig(config: DraftConfig): ConfigProblem[] {
       message:
         "A legend-or-battlefield slot draws both types, so it needs both reserved. " +
         "Shuffling either one in leaves it nothing to guarantee.",
+    });
+  }
+
+  // A version this build does not know must fail loudly rather than replay as
+  // the original bot, which would quietly deal the drafter different packs.
+  if (config.botVersion !== undefined && config.botVersion !== 1 && config.botVersion !== 2) {
+    problems.push({
+      field: "botVersion",
+      message: `Unknown bot version ${JSON.stringify(config.botVersion)}.`,
     });
   }
 

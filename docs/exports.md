@@ -6,7 +6,7 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
 **whole cube** into a Draftmancer Custom Card List so other people can draft it.
 
 - **Why Draftmancer at all.** Our own drafting is one person against
-  deliberately dumb bots, and **we are not building multiplayer lobbies** — that
+  heuristic bots, and **we are not building multiplayer lobbies** — that
   is parked, and this is what replaces it rather than a stopgap until it is
   written. Draftmancer already runs multiplayer drafts in a browser, and its
   **custom card** support lets it run a game it has never heard of:
@@ -77,8 +77,9 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   warn" the engine does for a short reserved section; an either-slot with only
   one type available narrows to that type and says so too. `check:draftmancer`
   asserts the slots and sheets agree across four different configs.
-- **Grouping is by section, not by card type**, matching `getDraftPools` and so
-  matching the counts `DraftSettings` shows as "(26 in this cube)". The engine
+- **Grouping is by section, not by card type**, matching `getDraftPools` and
+  `countDraftPools`, which totals the same rows (the same inner join to
+  `cards`) for the counts `DraftSettings` shows as "(26 in this cube)". The engine
   layers a type-beats-section rule on top of those pools inside `buildMainPool`;
   reimplementing half of it here would let the panel and the file disagree about
   how big a section is, which is worse than the rare stray legend filed under
@@ -115,13 +116,13 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   scale onto the top of theirs. `DraftmancerRarity` is a union type so an
   unmapped value is a compile error rather than an upload failure, and
   `check:draftmancer` asserts every emitted value is in the set.
-- **`rating` is derived from that same resolution, and it is a deliberate
+- **`rating` starts from that same resolution, and it is a deliberate
   exception.** "Rarity plays no part in pack construction" still holds for
   *dealing packs*. This is bot pick order: Draftmancer's bots have never seen a
   Riftbound card and have no colour to read either, so an unrated pool makes
-  them pick at random. Printed rarity is a weak proxy, but it is the only signal
-  we have until pick data exists. One function resolves the tier and both the
-  rarity and the rating come from it, so the two cannot disagree.
+  them pick at random. One function resolves the tier, `rarity` comes from it,
+  and `draftmancerRating` maps it to the rating
+  that pick data then adjusts (below).
   **Showcase and Promo are printing treatments, not power tiers**, so the
   resolution looks through `base_id` to the canonical printing. Showcase almost
   always resolves, because `comparePrintings` never makes a Showcase printing
@@ -134,6 +135,22 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   stays for any printing that does not resolve to a tier. A real
   export of the 426-card dev cube comes out 123 rare, 119 uncommon, 82 common,
   80 mythic, 22 special.
+- **The file's `rating` follows human pick order, rounded to half steps;
+  `rarity` stays the tier, so the two can now differ, deliberately.**
+  `exportRating(stats)` is `pickQuality` over `draftmancerRating`, the
+  same blend our version-2 bots use (see [draft.md](draft.md)), and is exactly
+  the rarity rating with no stats, too few drafters or no picks. The
+  `draftmancer.txt` route reads `getPickStats()` beside
+  `getCubeCardsForExport`, and a failed read (null) rates by rarity alone.
+  **The half steps (`EXPORT_RATING_STEP`) are what keep Draftmancer's bots
+  varied.** Its simple bot scores a card as its rating plus a bonus per picked
+  card sharing a colour, takes the best and breaks ties at random; ours carry
+  no colours, so the score is the rating alone, and that random tie-break is
+  those bots' only variety. A fully fractional blend would leave almost no ties
+  and make every seat take the same card; half steps keep ties while still
+  letting a card people favour or pass move a step from its rarity. Draftmancer checks only that `rating` is a number, and its bots only
+  compare ratings, so its 0-to-5 scale does not constrain ours. The source
+  references and the full reasoning are `exportRating`'s doc comment.
 - **Costless is an empty `mana_cost`, not `{0}`** — legends, runes and
   battlefields have no energy cost at all, the same distinction that keeps them
   off the analytics curve instead of bucketing them at zero. Power cost and
@@ -166,7 +183,7 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   **Crack-A-Pack**; `DraftSettings` renders once above them and each tab carries
   only its own action. The row wraps below `sm` rather than scrolling sideways,
   which is the rule the cube page's tabs already follow. Drafting a cube with other people is the thing people want, and
-  our own bots are deliberately dumb — whichever tab leads should also be the
+  our own bots are simple heuristics — whichever tab leads should also be the
   default, or the highlighted tab is the second one. They differ in *where* the
   draft happens, not in what a legend slot is, so configuring the pack template
   twice would have meant two copies of that form and eventually two answers. It
