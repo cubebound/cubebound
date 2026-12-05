@@ -129,7 +129,9 @@ pool-only result. C adds the deck builder.
   score carries ±30% jitter. A card scores on quality — `draftmancerRating`, the
   tier the Draftmancer export rates by (see [exports.md](exports.md)) — times
   domain fit and curve fit. Each rule answers something version 1 measurably
-  did wrong, on 100 seeded drafts of a realistic fixture in `check:draft`:
+  did wrong, on 100 seeded drafts of a realistic fixture in `check:draft`,
+  which prints the version 1 against version 2 measures every run. The figures
+  live there and not here, because each retune moves them:
   - **Domains matter most: settle on three early and stick to them.** A deck
     plays up to three domains ([riftbound.md](riftbound.md)), and a real
     drafter builds two main ones with a light splash, so that is the shape the
@@ -142,20 +144,20 @@ pool-only result. C adds the deck builder.
     full; one touching only the splash 0.45, halved once splash cards reach 20%
     of main cards; one that would *start* a splash before one exists 0.3, so
     the third domain is picked by what turns up rather than chased; anything
-    outside the three 0.06; colourless 0.9. Leaving its three domains by choice,
-    while the pack offered a card inside them, fell from 15% of picks to 2.5%;
-    the pair after pack 1 matching the final pair rose from 63% to 82%.
-    End-of-draft domain shares move less (main cards in the top two, 69% to
-    74%), because with 8 seats and 12-card packs the last picks of every pack
-    are no choice at all.
-  - **One legend, then almost never another.** Version 1 chose a second legend
-    over another card type on offer about 23% of the time, burning a main slot;
-    version 2 about 2%. Seats ending with a legend rose from 79% to 98%. A
-    legend scores by how many of its domains sit in the main pair.
+    outside the three 0.06; colourless 0.9. The check measures how often a bot
+    leaves its three domains by choice while the pack offered a card inside
+    them, and how often the pair after pack 1 is the final pair. End-of-draft
+    domain shares move less, because with 8 seats and 12-card packs the last
+    picks of every pack are no choice at all.
+  - **One legend, then almost never another.** Version 1 often chose a second
+    legend over another card type on offer, burning a main slot; version 2
+    almost never does, and nearly every seat ends with a legend. A legend
+    scores by how many of its domains sit in the main pair.
   - **Signature cards get no special treatment**, because any deck can play
     any of them ([riftbound.md](riftbound.md)).
-  - **Noise, not randomness**: the same first pack across 40 seeds went three
-    different ways, and the best-rated card was taken 32 times.
+  - **Noise, not randomness**: the same first pack across 40 seeds must go at
+    least three different ways, while the best-rated card is still taken well
+    above chance and never every time.
   Thresholds sit on *voluntary* choices where they can, because every card is
   drafted and so end-of-draft counts are partly forced by the pool.
 - **Drafting is gated on viewing, not owning** — the point of sharing a cube.

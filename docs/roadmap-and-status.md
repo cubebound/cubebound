@@ -14,7 +14,7 @@ preview exactly what matched, then commit.
 
 **Solo bot drafting has shipped, and its settings are configurable** — choose
 seats, packs, pack size and reserved legend/battlefield slots, then draft
-against bots. Milestone B makes the bots smart; milestone C adds the post-draft
+against bots. Milestone B made the bots smarter; milestone C adds the post-draft
 deck builder. See [draft.md](draft.md).
 
 **Export to Draftmancer has shipped** — any cube downloads as a Draftmancer
@@ -91,7 +91,7 @@ open it rather than trusting this.
     says the site was updated, and its staged edits survive the reload
     ([cube-editor.md](cube-editor.md)). The `proxy.ts` move was built on
     a branch held for a Fluid Active CPU baseline, and dropped unmerged by the
-    owner on 5 December 2026; its last commit was `c25c788`
+    owner on 4 December 2026; its last commit was `c25c788`
     ([monitoring.md](monitoring.md) still lists the move as untried).
 6f. ✅ Feature cubes on the home page. Added to the build order unordered on 26
     September 2026 and pulled forward by the owner on 11 November 2026. Merged
@@ -137,7 +137,10 @@ open it rather than trusting this.
 **Next**
 
 8. The Draftmancer round trip — a spike, not a build.
-9. Smarter bots. Lower priority.
+9. Smarter bots. Pulled forward ahead of item 8 by the owner on 4 December
+   2026: version-2 bots that read inputs frozen at draft start, weigh power
+   cost when splashing, and rate cards by real human pick order before rarity.
+   See [draft.md](draft.md).
 
 **Workflow** (items 10 to 14, all of which are about how the work gets done rather
 than what ships)

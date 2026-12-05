@@ -843,8 +843,8 @@ const typesIn = (packs: { type: string }[][][]) => {
 // costs, and legends with two domains each. Both bots draft the same packs
 // from the same seeds, with the same human picks.
 {
-  // Measured 0.884, 0.740, 0.144 and 0.824 when these were set. The margins
-  // are for fixture changes; the strays by choice are the sharp measure, since
+  // The run prints what each measure came to. The margins below are for
+  // fixture changes; the strays by choice are the sharp measure, since
   // a bot handed the last card of a pack has no choice to make.
   const V2_MIN_IN_THREE = 0.85;
   const V2_MIN_IN_TWO = 0.7;
