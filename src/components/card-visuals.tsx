@@ -290,14 +290,31 @@ export function CardDetail({
         onClick={(event) => event.stopPropagation()}
         className="flex max-h-full w-full max-w-3xl flex-col gap-6 overflow-y-auto overscroll-contain rounded-xl bg-raised p-5 shadow-2xl md:flex-row"
       >
-        <div className="w-full shrink-0 md:w-80" style={{ aspectRatio: aspectRatio(card.type) }}>
+        <div
+          className="relative w-full shrink-0 md:w-80"
+          style={{ aspectRatio: aspectRatio(card.type) }}
+        >
           {card.imageFull ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={cardFull(card.imageFull) ?? undefined}
-              alt={card.name}
-              className="size-full rounded-lg object-contain"
-            />
+            <>
+              {/* The tile's own rendition first, underneath. The grid has
+                  already loaded it, so the pane has art the instant the box
+                  opens instead of sitting empty until the full image arrives,
+                  which then paints over it at full sharpness. Same URL the
+                  tile asked for (see CardTile), or it would be a fresh fetch. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={cardThumb(card.imageThumb ?? card.imageFull, isLandscape(card.type)) ?? undefined}
+                alt=""
+                aria-hidden
+                className="absolute inset-0 size-full rounded-lg object-contain"
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={cardFull(card.imageFull) ?? undefined}
+                alt={card.name}
+                className="relative size-full rounded-lg object-contain"
+              />
+            </>
           ) : (
             <div className="flex size-full items-center justify-center rounded-lg bg-sunken text-sm text-subtle">
               No image

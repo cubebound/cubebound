@@ -281,15 +281,23 @@ only how those numbers reach a page.
 Outside the editor, the detail box on `/cards` and on a card page carries
 `AddToCube` (`src/components/add-to-cube.tsx`) as its `footer`: "Add to {cube}
 · Change" and an Add button, for a signed-in owner. Signed out, it renders
-nothing.
+nothing and sends no request.
 
-- **The target is resolved when the box opens, in one request, not when the
-  page renders.** `addTargetAction` answers `signedOut`, or the target cube and
-  how many copies of the card it holds, counted across printings by `base_id`.
-  The root layout already verifies the viewer for the nav, so deciding at render
-  time would be a second auth call on every `/cards` load for a control most
-  visitors never touch. With no session cookie the signed-out answer costs no
-  network call.
+- **Whether to show the control is decided at render; which cube it targets is
+  resolved when the box opens.** Both pages read `loadViewer()` in their
+  existing `Promise.all` and pass `signedIn` down through `CardGrid` /
+  `PairingTable`. That costs nothing, because the nav already asked in the same
+  request (see [page-speed.md](page-speed.md)). The target stays lazy:
+  `addTargetAction` answers with the target cube and how many copies of the
+  card it holds, counted across printings by `base_id`, in one request on open,
+  because most visitors never touch the control. The split exists because the
+  first version decided everything on open and rendered nothing while it
+  waited, so the control's two rows arrived about a second later and the box,
+  which is vertically centred, visibly jumped. **Every signed-in state
+  (loading, failed, no cube, ready) renders the same two rows** (`Rows`: a
+  `min-h-9` row and a `min-h-4` hint line), loading as "Add to" with a
+  skeleton and a disabled Add, so the box keeps its height and position from
+  open to resolution. A new state must keep that shape.
 - **The default is the cube the reader last had open, and the server decides
   whether that still counts.** The editor page renders `RememberCube`, which
   writes the cube id to `localStorage` (`cubebound:last-cube`); choosing or

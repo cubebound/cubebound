@@ -10,8 +10,11 @@ import type { CardPopularityView } from "@/lib/card-popularity";
 export default function CardGrid({
   cards,
   popularity = {},
+  signedIn,
 }: {
   cards: BrowseCard[];
+  /** Whether the detail box offers Add, decided on the server. */
+  signedIn: boolean;
   /**
    * Keyed by printing id, built on the server for the cards on this page only.
    * A card with nothing to say is simply absent, so the lookup reads as the
@@ -34,7 +37,7 @@ export default function CardGrid({
           card={selected}
           onClose={close}
           popularity={popularity[selected.id]}
-          footer={<AddToCube key={selected.id} cardId={selected.id} />}
+          footer={<AddToCube key={selected.id} cardId={selected.id} signedIn={signedIn} />}
         />
       )}
     </>

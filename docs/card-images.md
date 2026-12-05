@@ -35,5 +35,18 @@
   of a portrait card's pixels, and `FULL_WIDTH` shrank it below native. In a
   grid tile that long edge renders around 1.4 tile widths, turned or as printed,
   so battlefields looked blurry beside the cards around them. Only `CardTile`
-  passes `landscape` to `cardThumb`/`cardFull`; the detail modal and the hover
-  preview do not, because they draw a battlefield no wider than a portrait card.
+  passes `landscape` to `cardThumb`/`cardFull` for the image it shows; the
+  detail modal's full image and the hover preview do not, because they draw a
+  battlefield no wider than a portrait card. The one other caller is the
+  modal's placeholder layer below, which passes it only to reproduce the tile's
+  URL.
+- **The detail modal's art pane opens on the tile's own image, with the full one
+  painting over it.** `CardDetail` layers `cardThumb(imageThumb ?? imageFull,
+  isLandscape(type))` underneath the `cardFull` image (absolute, `aria-hidden`,
+  `alt=""`). The grid has already loaded that rendition, so the pane has art
+  the instant the box opens instead of sitting blank until the 744px image
+  arrives. **It must stay byte-for-byte the URL `CardTile` requests**, or it is
+  a fresh fetch and shows nothing sooner than the full image would. It matches
+  the five-column-and-up tile only: below five columns the tile asks for
+  `cardFull(source, landscape)` instead, so there the layer is a fresh fetch,
+  though for a portrait card the full image above it is then the cached one.
