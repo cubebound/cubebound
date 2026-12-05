@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { db } from "..";
@@ -45,6 +45,25 @@ export async function getDraftPools(cubeId: string): Promise<DraftPools> {
  * base degrades the rating rather than dropping the card.
  */
 const baseCard = alias(cards, "base");
+
+/**
+ * Copies per drafted section, for the settings panel's arithmetic: three rows
+ * where `getDraftPools` would send every card in the cube only to be added up.
+ * The same rows `getDraftPools` reads (an inner join, so a card missing from
+ * `cards` counts in neither).
+ */
+export async function countDraftPools(
+  cubeId: string,
+): Promise<{ main: number; legends: number; battlefields: number }> {
+  const rows = await db
+    .select({ poolSection: cubeCards.section, copies: sql<number>`sum(${cubeCards.quantity})::int` })
+    .from(cubeCards)
+    .innerJoin(cards, eq(cards.id, cubeCards.cardId))
+    .where(and(eq(cubeCards.cubeId, cubeId), inArray(cubeCards.section, ["main", "legends", "battlefields"])))
+    .groupBy(cubeCards.section);
+  const of = (section: string) => rows.find((r) => r.poolSection === section)?.copies ?? 0;
+  return { main: of("main"), legends: of("legends"), battlefields: of("battlefields") };
+}
 
 /** Every `DraftCard` field, selected once for both draft queries. */
 const draftCardColumns = {
@@ -211,12 +230,24 @@ export async function listDraftsForUser(
   }));
 }
 
-export async function getDraftPicks(draftId: string) {
+/**
+ * The human seat's picks, in order, and only what the replay and the pool
+ * read. Every pick reads this twice (the action, then the page it
+ * revalidates), and the bots' rows are seven in eight of a draft's picks while
+ * nothing on the draft screen uses them: they are stored for comparing bot
+ * versions, not for replay. Reading them here was most of a draft's egress.
+ */
+export async function getHumanPicks(draftId: string, humanSeat: number) {
   return db
-    .select()
+    .select({
+      round: draftPicks.round,
+      pickNumber: draftPicks.pickNumber,
+      cardId: draftPicks.cardId,
+      board: draftPicks.board,
+    })
     .from(draftPicks)
-    .where(eq(draftPicks.draftId, draftId))
-    .orderBy(asc(draftPicks.round), asc(draftPicks.pickNumber), asc(draftPicks.seat));
+    .where(and(eq(draftPicks.draftId, draftId), eq(draftPicks.seat, humanSeat)))
+    .orderBy(asc(draftPicks.round), asc(draftPicks.pickNumber));
 }
 
 export async function recordPicks(

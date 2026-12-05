@@ -52,8 +52,9 @@ import {
   PICK_MIN_DRAFTERS,
   pickQuality,
   pickScore,
+  statsFromPicks,
   summarisePicks,
-  type PickHistogram,
+  type PickStats,
 } from "../src/lib/draft/pick-quality";
 import {
   buildMainPool,
@@ -1420,10 +1421,40 @@ const typesIn = (packs: { type: string }[][][]) => {
   // shrunk toward the rarity rating by sample size (src/lib/draft/pick-quality.ts).
   {
     const enough = PICK_MIN_DRAFTERS;
-    const hist = (counts: [string, number, number, number][], drafters: [string, number][]): PickHistogram => ({
-      counts: counts.map(([key, packSize, pickNumber, n]) => ({ key, packSize, pickNumber, n })),
-      drafters: drafters.map(([key, d]) => ({ key, drafters: d })),
-    });
+    /** Stats from (key, pack size, pick number, times) cells, with the
+     *  drafter count given per key: the aggregate `readPickStats` returns,
+     *  built without expanding every pick. `statsFromPicks` is tested below. */
+    const hist = (counts: [string, number, number, number][], drafters: [string, number][]): PickStats => {
+      const byKey = new Map<string, { picks: number; scoreSum: number }>();
+      for (const [key, packSize, pickNumber, n] of counts) {
+        const score = pickScore(pickNumber, packSize);
+        if (score === null) continue;
+        const t = byKey.get(key) ?? { picks: 0, scoreSum: 0 };
+        t.picks += n;
+        t.scoreSum += score * n;
+        byKey.set(key, t);
+      }
+      const d = new Map(drafters);
+      return { cards: [...byKey].map(([key, t]) => ({ key, ...t, drafters: d.get(key) ?? 0 })) };
+    };
+
+    // The TypeScript twin of the SQL aggregate: forced picks dropped, scores
+    // summed, distinct drafters counted over voluntary picks only.
+    {
+      const stats = statsFromPicks([
+        { key: "a|Unit", packSize: 12, pickNumber: 0, drafterId: "u1" },
+        { key: "a|Unit", packSize: 12, pickNumber: 0, drafterId: "u1" },
+        { key: "a|Unit", packSize: 6, pickNumber: 5, drafterId: "u2" },
+        { key: "a|Unit", packSize: 1, pickNumber: 0, drafterId: "u3" },
+        { key: "a|Unit", packSize: 12, pickNumber: 11, drafterId: "u4" },
+        { key: "b|Spell", packSize: 12, pickNumber: 11, drafterId: "u1" },
+      ]);
+      const a = stats.cards.find((c) => c.key === "a|Unit");
+      expect(
+        stats.cards.length === 1 && a?.picks === 2 && a.scoreSum === 2 && a.drafters === 1,
+        `statsFromPicks must drop forced picks and count drafters over the rest (${JSON.stringify(stats)})`,
+      );
+    }
 
     // Scores: first pick 1, forced last pick not a choice, pack size normalised.
     expect(pickScore(0, 12) === 1, "a first pick scores 1");
@@ -1468,18 +1499,18 @@ const typesIn = (packs: { type: string }[][][]) => {
     expect(both(plain) === both(metal) && both(plain) > rarityQuality(plain), "printings must share one pick rating");
     expect(pickQuality(hist([], []), rarityQuality)(plain) === rarityQuality(plain), "no data at all is the rarity rating");
 
-    // End to end: commons the histogram says people take first, the bots take
+    // End to end: commons the pick stats say people take first, the bots take
     // earlier than they do on rarity alone.
     const loved = realistic.main
       .map((e) => e.card)
       .filter((c) => c.rarity === "Common" && c.domains.length === 1)
       .slice(0, 40);
     const lovedIds = new Set(loved.map((c) => c.id));
-    const histogram = hist(
+    const stats = hist(
       loved.map((c) => [collapseIdentityKey(c), 12, 0, 120] as [string, number, number, number]),
       loved.map((c) => [collapseIdentityKey(c), 12] as [string, number]),
     );
-    const withPicks = pickQuality(histogram, rarityQuality);
+    const withPicks = pickQuality(stats, rarityQuality);
     const meanPosition = (qualityOf: QualityOf) => {
       let sum = 0;
       let n = 0;

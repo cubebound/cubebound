@@ -14,7 +14,7 @@ import {
   STATS_MIN_CARDS,
   summarise,
 } from "@/lib/card-popularity";
-import type { PickHistogram } from "@/lib/draft/pick-quality";
+import type { PickStats } from "@/lib/draft/pick-quality";
 import { memoize } from "@/lib/memo";
 
 /**
@@ -477,8 +477,9 @@ export function resetCardPopularityMemo(): void {
 }
 
 /**
- * When humans take each card, as counts: the input to the version-2 bots'
- * quality (src/lib/draft/pick-quality.ts), which does all the arithmetic.
+ * When humans take each card, aggregated per card: the input to the version-2
+ * bots' quality and the Draftmancer export's rating
+ * (src/lib/draft/pick-quality.ts).
  *
  * Here rather than in drafts.ts because it is a sitewide statistic like card
  * popularity, and the moderation rules are the same ones, applied through
@@ -491,44 +492,25 @@ export function resetCardPopularityMemo(): void {
  *    bots' opinion.
  * Legends and battlefields are left out: their quality is never read.
  *
+ * **Aggregated in SQL, one row per card**, because this is egress: per card
+ * and pick position it was ten or more rows a card. The aggregate is
+ * `statsFromPicks` in pick-quality.ts, which `check:pool` holds this to on
+ * real rows: forced picks (the last of a pack, any one-card pack) dropped,
+ * `pickScore` summed, distinct drafters counted over the voluntary picks.
  * Pack size comes from the deal itself, not the config, which an older row may
- * not carry. Counts only, no user ids, so the shared entry holds nothing
- * personal; distinct drafters are counted in the database for the same reason.
- * Two statements over the same joins, run one after the other: this runs
- * about once in six hours, and only for a draft start.
+ * not carry. No user ids leave the database, so the shared entry holds
+ * nothing personal.
  */
 const drafter = alias(users, "drafter");
 
-export async function readPickHistogram(): Promise<PickHistogram> {
+export async function readPickStats(): Promise<PickStats> {
   const key = collapseKeyOf(cards.name, cards.type);
-  const packSize = sql<number>`jsonb_array_length("drafts"."packs"->0->0)`;
-  const where = and(
-    conditions({ includeNonPublic: true }),
-    isNull(drafter.suspendedAt),
-    ne(cards.type, "Legend"),
-    ne(cards.type, "Battlefield"),
-  );
-
-  // Result shapes differ on purpose (database.md): neither can pass for the other.
-  const counts = await db
+  const packSize = sql`jsonb_array_length("drafts"."packs"->0->0)`;
+  const rows = await db
     .select({
-      pickKey: sql<string>`${key}`,
-      packSize: sql<number>`${packSize}::int`,
-      pickNumber: draftPicks.pickNumber,
+      statKey: sql<string>`${key}`,
       picks: sql<number>`count(*)::int`,
-    })
-    .from(draftPicks)
-    .innerJoin(drafts, and(eq(drafts.id, draftPicks.draftId), eq(draftPicks.seat, drafts.humanSeat)))
-    .innerJoin(cards, eq(cards.id, draftPicks.cardId))
-    .innerJoin(cubes, eq(cubes.id, drafts.cubeId))
-    .innerJoin(users, eq(users.id, cubes.ownerId))
-    .innerJoin(drafter, eq(drafter.id, drafts.drafterId))
-    .where(where)
-    .groupBy(key, packSize, draftPicks.pickNumber);
-
-  const drafterCounts = await db
-    .select({
-      drafterKey: sql<string>`${key}`,
+      scoreSum: sql<number>`sum(1 - "draft_picks"."pick_number"::float8 / (${packSize} - 1))`.mapWith(Number),
       drafters: sql<number>`count(distinct "drafts"."drafter_id")::int`,
     })
     .from(draftPicks)
@@ -537,12 +519,21 @@ export async function readPickHistogram(): Promise<PickHistogram> {
     .innerJoin(cubes, eq(cubes.id, drafts.cubeId))
     .innerJoin(users, eq(users.id, cubes.ownerId))
     .innerJoin(drafter, eq(drafter.id, drafts.drafterId))
-    .where(where)
+    .where(
+      and(
+        conditions({ includeNonPublic: true }),
+        isNull(drafter.suspendedAt),
+        ne(cards.type, "Legend"),
+        ne(cards.type, "Battlefield"),
+        // Voluntary picks only: `pickScore` returns null for the rest.
+        sql`${packSize} > 1`,
+        sql`"draft_picks"."pick_number" < ${packSize} - 1`,
+      ),
+    )
     .groupBy(key);
 
   return {
-    counts: counts.map((r) => ({ key: r.pickKey, packSize: r.packSize, pickNumber: r.pickNumber, n: r.picks })),
-    drafters: drafterCounts.map((r) => ({ key: r.drafterKey, drafters: r.drafters })),
+    cards: rows.map((r) => ({ key: r.statKey, picks: r.picks, scoreSum: r.scoreSum, drafters: r.drafters })),
   };
 }
 
@@ -550,51 +541,51 @@ export async function readPickHistogram(): Promise<PickHistogram> {
  * Six hours shared, five minutes per instance. A pick order over hundreds of
  * drafts does not move by the hour, and it is read only when a draft starts.
  */
-const PICK_HISTOGRAM_TTL_MS = 6 * 60 * 60_000;
-const PICK_HISTOGRAM_LOCAL_TTL_MS = 5 * 60_000;
-const PICK_HISTOGRAM_STALE_RETRY_MS = 30_000;
+const PICK_STATS_TTL_MS = 6 * 60 * 60_000;
+const PICK_STATS_LOCAL_TTL_MS = 5 * 60_000;
+const PICK_STATS_STALE_RETRY_MS = 30_000;
 
 /** Shared across instances; errors reported here because Next swallows a
  *  failed background refresh, and one log line per real database read. */
-const readSharedPickHistogram = sharedCache(
+const readSharedPickStats = sharedCache(
   async () => {
     try {
-      console.info("pick quality: reading the human pick histogram from the database");
-      return { readAt: Date.now(), histogram: await readPickHistogram() };
+      console.info("pick quality: reading per-card human pick stats from the database");
+      return { readAt: Date.now(), stats: await readPickStats() };
     } catch (error) {
       Sentry.captureException(error);
       throw error;
     }
   },
-  ["pick-histogram", "v1"],
-  { revalidate: PICK_HISTOGRAM_TTL_MS / 1000, tags: ["pick-histogram"], warnAboveBytes: 1_500_000 },
+  ["pick-stats", "v1"],
+  { revalidate: PICK_STATS_TTL_MS / 1000, tags: ["pick-stats"], warnAboveBytes: 1_500_000 },
 );
 
 /** In front of the shared layer, sharing an in-flight read, with the same
  *  short hold of a stale value as `popularityMemo` and for the same reason. */
-const pickHistogramMemo = memoize(
-  PICK_HISTOGRAM_LOCAL_TTL_MS,
-  () => readSharedPickHistogram(),
+const pickStatsMemo = memoize(
+  PICK_STATS_LOCAL_TTL_MS,
+  () => readSharedPickStats(),
   {
     ttlFor: (value) =>
-      Date.now() - value.readAt < PICK_HISTOGRAM_TTL_MS
-        ? PICK_HISTOGRAM_LOCAL_TTL_MS
-        : PICK_HISTOGRAM_STALE_RETRY_MS,
+      Date.now() - value.readAt < PICK_STATS_TTL_MS
+        ? PICK_STATS_LOCAL_TTL_MS
+        : PICK_STATS_STALE_RETRY_MS,
     onStaleError: (error) => {
       Sentry.captureException(error);
-      console.error("pick quality refresh failed; serving the previous histogram", error);
+      console.error("pick quality refresh failed; serving the previous stats", error);
     },
   },
 );
 
 /**
- * The pick histogram, or **null when there is none to be had**. A draft start
+ * The pick stats, or **null when there is none to be had**. A draft start
  * must never fail on a statistic: null means the draft rates by rarity alone,
  * and the failure has already gone to Sentry.
  */
-export async function getPickHistogram(): Promise<PickHistogram | null> {
+export async function getPickStats(): Promise<PickStats | null> {
   try {
-    return (await pickHistogramMemo.get()).histogram;
+    return (await pickStatsMemo.get()).stats;
   } catch (error) {
     Sentry.captureException(error);
     console.error("pick quality unavailable; this draft rates cards by rarity", error);
@@ -602,9 +593,9 @@ export async function getPickHistogram(): Promise<PickHistogram | null> {
   }
 }
 
-/** Forget the histogram. **For checks only**, as `resetCardPopularityMemo`. */
-export function resetPickHistogramMemo(): void {
-  pickHistogramMemo.reset();
+/** Forget the stats. **For checks only**, as `resetCardPopularityMemo`. */
+export function resetPickStatsMemo(): void {
+  pickStatsMemo.reset();
 }
 
 export async function countCubes(options: CubeSearchOptions = {}): Promise<number> {

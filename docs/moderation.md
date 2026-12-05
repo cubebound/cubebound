@@ -67,7 +67,7 @@ moderator role beyond it yet.
   memo, is a choice not yet made, for a percentage nobody can trace back to a
   cube.
 - **The pick statistics the bots rate cards by obey the same rules, plus one.**
-  `readPickHistogram` goes through `conditions({ includeNonPublic: true })`, so
+  `readPickStats` goes through `conditions({ includeNonPublic: true })`, so
   picks in a hidden cube or a suspended owner's cube do not count and picks in
   a private cube do; and **a suspended drafter's picks do not count either**,
   through a `drafter` alias of `users`, since `users` there is the cube owner.

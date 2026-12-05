@@ -77,8 +77,9 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   warn" the engine does for a short reserved section; an either-slot with only
   one type available narrows to that type and says so too. `check:draftmancer`
   asserts the slots and sheets agree across four different configs.
-- **Grouping is by section, not by card type**, matching `getDraftPools` and so
-  matching the counts `DraftSettings` shows as "(26 in this cube)". The engine
+- **Grouping is by section, not by card type**, matching `getDraftPools` and
+  `countDraftPools`, which totals the same rows (the same inner join to
+  `cards`) for the counts `DraftSettings` shows as "(26 in this cube)". The engine
   layers a type-beats-section rule on top of those pools inside `buildMainPool`;
   reimplementing half of it here would let the panel and the file disagree about
   how big a section is, which is worse than the rare stray legend filed under
@@ -136,10 +137,10 @@ for Piltover Archive (see [draft.md](draft.md)). `src/lib/draftmancer-export.ts`
   80 mythic, 22 special.
 - **The file's `rating` follows human pick order, rounded to half steps;
   `rarity` stays the tier, so the two can now differ, deliberately.**
-  `exportRating(histogram)` is `pickQuality` over `draftmancerRating`, the
+  `exportRating(stats)` is `pickQuality` over `draftmancerRating`, the
   same blend our version-2 bots use (see [draft.md](draft.md)), and is exactly
-  the rarity rating with no histogram, too few drafters or no picks. The
-  `draftmancer.txt` route reads `getPickHistogram()` beside
+  the rarity rating with no stats, too few drafters or no picks. The
+  `draftmancer.txt` route reads `getPickStats()` beside
   `getCubeCardsForExport`, and a failed read (null) rates by rarity alone.
   **The half steps (`EXPORT_RATING_STEP`) are what keep Draftmancer's bots
   varied.** Its simple bot scores a card as its rating plus a bonus per picked

@@ -226,12 +226,12 @@ pool-only result. C adds the deck builder.
 - **Version-2 quality is when humans take a card, shrunk toward its rarity.**
   Rarity is a weak signal in a cube, where the owner already chose every card;
   the order people pick in is a strong one. `startDraftAction` reads
-  `getPickHistogram()` beside `getDraftPools` and hands
-  `pickQuality(histogram, rarityQuality)` to `buildBotInputs`, so the rating is
+  `getPickStats()` beside `getDraftPools` and hands
+  `pickQuality(stats, rarityQuality)` to `buildBotInputs`, so the rating is
   frozen with the rest of the inputs. **It is read at draft start and never per
   pick**, because that is the only moment it matters to a draft; the
-  Draftmancer export is the other caller ([exports.md](exports.md)). The read is counts only,
-  per collapse key, pack size and pick number (`readPickHistogram`; what it
+  Draftmancer export is the other caller ([exports.md](exports.md)). The read is one aggregate row
+  per card (`readPickStats`; its shape is in [discovery.md](discovery.md), what it
   excludes is in [moderation.md](moderation.md), how it is cached in
   [discovery.md](discovery.md)), and all the arithmetic is the pure
   `src/lib/draft/pick-quality.ts`, **whose header holds each rule and the reason
@@ -277,11 +277,17 @@ pool-only result. C adds the deck builder.
   optimistic legend shows its title alone for that moment, because a pack tile
   carries no `champion`.
 - **What a pick costs on the server is one replay.** `restoreDraftState` reads
-  the dealt cards and the picks in parallel and hands the human picks back, so
+  the dealt cards and the human seat's picks in parallel and hands those picks
+  back, so
   the page builds the pool from them rather than reading them again, and the
   draft switcher's list is read alongside the draft, scoped to this cube, with
   pick counts done by the database (`listDraftsForUser`) rather than by
-  fetching every bot's pick row too.
+  fetching every bot's pick row too. **The picks read is `getHumanPicks`,
+  filtered to the human seat in SQL and selecting only round, pick number, card
+  id and board.** Every pick pays it twice, in the action and in the page it
+  revalidates, and bot rows are seven in eight of a draft's picks while nothing
+  on the draft screen reads them: they are stored for comparing bot versions,
+  not for replay.
 - **Card art degrades to the card name.** Images come straight from the source
   CDN and one occasionally fails; a blank tile in a pack you are choosing from
   is the worst place for that, so both the pack tiles and the pool piles fall

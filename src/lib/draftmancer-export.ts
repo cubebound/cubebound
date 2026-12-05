@@ -69,7 +69,7 @@ import {
   draftmancerSheetNeeded,
   type DraftConfig,
 } from "./draft/config";
-import { pickQuality, type PickHistogram } from "./draft/pick-quality";
+import { pickQuality, type PickStats } from "./draft/pick-quality";
 import { titleCase } from "./riftbound";
 import { rulesTextToPlain } from "./rules-text";
 
@@ -174,7 +174,7 @@ export const EXPORT_RATING_STEP = 0.5;
 /**
  * The `rating` the file carries: how early humans on this site pick a card
  * (src/lib/draft/pick-quality.ts), shrunk toward `draftmancerRating`, and
- * exactly that rarity rating with no histogram or too little data. `rarity`
+ * exactly that rarity rating with no pick stats or too little data. `rarity`
  * stays the tier, so from here on the two can differ, deliberately: rarity is
  * what Draftmancer shows and slots by, rating is only bot pick order.
  *
@@ -191,10 +191,10 @@ export const EXPORT_RATING_STEP = 0.5;
  * matter: its bots only compare ratings with each other.
  */
 export function exportRating(
-  histogram: PickHistogram | null,
+  stats: PickStats | null,
 ): (card: DraftmancerSourceCard) => number {
-  const quality = histogram
-    ? pickQuality<DraftmancerSourceCard>(histogram, draftmancerRating)
+  const quality = stats
+    ? pickQuality<DraftmancerSourceCard>(stats, draftmancerRating)
     : draftmancerRating;
   return (card) => Math.round(quality(card) / EXPORT_RATING_STEP) * EXPORT_RATING_STEP;
 }
@@ -547,7 +547,7 @@ export interface DraftmancerExportOptions {
   cubeName?: string;
   /** Human pick data for the cards' ratings (`exportRating`). Absent or null
    *  rates by rarity alone. */
-  pickHistogram?: PickHistogram | null;
+  pickStats?: PickStats | null;
 }
 
 /**
@@ -568,9 +568,9 @@ export interface DraftmancerExportOptions {
  */
 export function toDraftmancerCubeFile(
   cards: DraftmancerSourceCard[],
-  { config = DEFAULT_DRAFT_CONFIG, cubeName, pickHistogram = null }: DraftmancerExportOptions = {},
+  { config = DEFAULT_DRAFT_CONFIG, cubeName, pickStats = null }: DraftmancerExportOptions = {},
 ): DraftmancerCubeFile {
-  const rating = exportRating(pickHistogram);
+  const rating = exportRating(pickStats);
   const plan = draftmancerPlan(cards, config);
 
   const drafted = cards.filter((card) => DRAFTED_SECTIONS.includes(card.section));

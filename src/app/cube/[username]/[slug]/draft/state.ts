@@ -1,4 +1,4 @@
-import { getDraftCards, getDraftPicks } from "@/db/queries/drafts";
+import { getDraftCards, getHumanPicks } from "@/db/queries/drafts";
 import type { Draft } from "@/db/schema";
 import { readBotInputs } from "@/lib/draft/bot-inputs";
 import {
@@ -48,7 +48,7 @@ export interface RestoredDraft {
   cardsById: Map<string, DetailedCard>;
   /** The human's picks in order, already read for the replay, so the page
    *  builds the pool from these rather than reading them a second time. */
-  humanPicks: Awaited<ReturnType<typeof getDraftPicks>>;
+  humanPicks: Awaited<ReturnType<typeof getHumanPicks>>;
 }
 
 /**
@@ -64,7 +64,10 @@ export async function restoreDraftState(
 ): Promise<RestoredDraft | { error: string }> {
   const ids = draft.packs.flat().flat();
   // Independent reads, so one round trip rather than two in a row.
-  const [cardsById, picks] = await Promise.all([getDraftCards(ids), getDraftPicks(draft.id)]);
+  const [cardsById, humanPicks] = await Promise.all([
+    getDraftCards(ids),
+    getHumanPicks(draft.id, draft.humanSeat),
+  ]);
 
   const missing = ids.filter((id) => !cardsById.has(id));
   if (missing.length > 0) {
@@ -91,10 +94,7 @@ export async function restoreDraftState(
     }
   }
 
-  const humanPicks = picks
-    .filter((pick) => pick.seat === draft.humanSeat)
-    .sort((a, b) => a.round - b.round || a.pickNumber - b.pickNumber);
-
+  // Already the human seat only, in pick order (`getHumanPicks`).
   // A stored pick that is no longer in its pack means the replay has diverged
   // from the draft as it was played: card data version 1 reads changed under
   // it, or a build replayed it with the wrong bot. Say so rather than landing

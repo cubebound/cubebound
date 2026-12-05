@@ -79,7 +79,13 @@ Two things dominate, and neither is the amount of data.
   the byte.** Supabase's quota counts what every query returns, so a read that
   is cheap in milliseconds can still be the expensive one; row count times row
   width is the measure there, not time (how to find it is in
-  [monitoring.md](monitoring.md)).
+  [monitoring.md](monitoring.md)). The draft screen shows the shape of the
+  fix: a pick reads only the human seat's rows ([draft.md](draft.md)), the
+  settings panel's pool totals are a `sum` grouped by section
+  (`countDraftPools`) rather than every card in the cube added up in
+  TypeScript, and the pick statistics arrive aggregated per card
+  ([discovery.md](discovery.md)). **Count, sum and filter in SQL when the
+  caller needs a total, not the rows.**
 - **A large read that is identical for every visitor is cached in two layers:
   `memoize` in-process, then `sharedCache` (`src/db/cache.ts`), then the
   database.** An in-process memo pays its read once per *instance*, and Vercel
@@ -128,7 +134,7 @@ Two things dominate, and neither is the amount of data.
   last. **A card page's pairing rows come from the pool too**, through
   `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
   times a day, they were the largest egress line left once cube pages moved.
-  The popularity snapshot and the pick histogram ([discovery.md](discovery.md))
+  The popularity snapshot and the pick stats ([discovery.md](discovery.md))
   and `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
   **Not every memo should be**: what stays in-process only, and why, is in
   card-browser.md. A new candidate is a read that is large, the same for

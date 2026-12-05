@@ -228,7 +228,7 @@ of them is the pure module `src/lib/card-popularity.ts`, which
 
 ## When a card is picked
 
-`readPickHistogram` and `getPickHistogram`, in the same file, are the read
+`readPickStats` and `getPickStats`, in the same file, are the read
 behind the version-2 bots' quality and the Draftmancer file's `rating`. What
 it is for and the arithmetic on top are in [draft.md](draft.md), the export's
 use of it in [exports.md](exports.md); what it excludes is in
@@ -236,15 +236,21 @@ use of it in [exports.md](exports.md); what it excludes is in
 because it is a sitewide statistic with the same moderation rules, applied
 through the same `conditions()`.
 
-- **Counts only, never a user id.** Each row is a collapse key
-  (`collapseKeyOf`, as above), a pack size and a pick number with how many
-  times that happened, plus distinct drafters per key, counted in the database
-  so the shared entry holds nothing personal. **Pack size comes from the deal,
+- **One aggregate row per card, never a user id.** One statement groups by
+  collapse key (`collapseKeyOf`, as above) and returns the voluntary picks, the
+  sum of their `pickScore`s and the distinct drafters who made them, all
+  computed in the database: forced picks (the last of a pack, any one-card
+  pack) are excluded in SQL, so drafters are counted over voluntary picks only.
+  It used to return a row per card, pack size and pick number, ten or more a
+  card, and the shared entry is egress every time it refreshes. Aggregating in
+  the database also keeps the entry free of anything personal. `statsFromPicks`
+  in `pick-quality.ts` is the same aggregate in TypeScript, and `check:pool`
+  holds the two to each other on every real human pick. **Pack size comes from the deal,
   `jsonb_array_length(packs->0->0)`, not the config**, which an older row may
   not carry. Legends and battlefields are left out, because their quality is
   never read.
 - **Cached like the popularity read, for the same reasons, on a longer
-  window.** `sharedCache` for six hours (key `["pick-histogram", "v1"]`,
+  window.** `sharedCache` for six hours (key `["pick-stats", "v1"]`,
   with `warnAboveBytes`), with a five-minute `memoize` in front that
   shares an in-flight read and, through `ttlFor`, holds a value already past
   its window for thirty seconds rather than refusing it. A pick order over
@@ -255,5 +261,5 @@ through the same `conditions()`.
   each real database read ([monitoring.md](monitoring.md)).
 - **Unlike popularity, it returns null rather than throwing** when the read
   fails with nothing cached; what each caller does then is in
-  [draft.md](draft.md) and [exports.md](exports.md). `resetPickHistogramMemo` is for checks only, as
+  [draft.md](draft.md) and [exports.md](exports.md). `resetPickStatsMemo` is for checks only, as
   `resetCardPopularityMemo` is.

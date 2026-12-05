@@ -14,7 +14,7 @@ import {
   recordPicks,
   setPickBoard,
 } from "@/db/queries/drafts";
-import { getPickHistogram } from "@/db/queries/discovery";
+import { getPickStats } from "@/db/queries/discovery";
 import type { Cube, Draft, User } from "@/db/schema";
 import { getCurrentUser } from "@/lib/auth";
 import { canUseCube, suspensionError } from "@/lib/cube-access";
@@ -96,13 +96,13 @@ export async function startDraftAction(
   const problems = validateDraftConfig(config);
   if (problems.length > 0) return { error: problems[0].message };
 
-  // The pick histogram is read here and nowhere per pick: the draft freezes
+  // The pick stats is read here and nowhere per pick: the draft freezes
   // the quality it yields, so this is the only moment it matters. Null (the
   // read failed with nothing cached) rates by rarity alone rather than
   // refusing to start a draft over a statistic.
-  const [pools, histogram] = await Promise.all([
+  const [pools, stats] = await Promise.all([
     getDraftPools(allowed.cube.id),
-    getPickHistogram(),
+    getPickStats(),
   ]);
   const seed = crypto.randomUUID();
   const generated = generatePacks(config, pools, seed);
@@ -122,7 +122,7 @@ export async function startDraftAction(
       botVersion: CURRENT_BOT_VERSION,
       [BOT_INPUTS_KEY]: buildBotInputs(
         generated.packs,
-        histogram ? pickQuality(histogram, rarityQuality) : rarityQuality,
+        stats ? pickQuality(stats, rarityQuality) : rarityQuality,
       ),
     },
     packs: generated.packs.map((round) => round.map((pack) => pack.map((c) => c.id))),

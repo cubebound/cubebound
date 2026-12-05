@@ -22,7 +22,7 @@ import {
 } from "../src/lib/draft/config";
 import { collapseIdentityKey } from "../src/lib/card-ids";
 import { deckListName } from "../src/lib/deck-export";
-import { PICK_MIN_DRAFTERS, type PickHistogram } from "../src/lib/draft/pick-quality";
+import { PICK_MIN_DRAFTERS, type PickStats } from "../src/lib/draft/pick-quality";
 import {
   draftmancerName,
   draftmancerPlan,
@@ -143,19 +143,16 @@ const sheetNamed = (sheets: { name: string; lines: string[] }[], name: string) =
   const fewPeople = card({ id: "F-1", name: "Niche Common", rarity: "Common", baseRarity: "Common" });
   const unseen = card({ id: "U-1", name: "Unseen Rare", rarity: "Rare", baseRarity: "Rare" });
   const key = collapseIdentityKey;
-  const histogram: PickHistogram = {
-    counts: [
-      { key: key(loved), packSize: 12, pickNumber: 0, n: 300 },
-      { key: key(passed), packSize: 12, pickNumber: 10, n: 300 },
-      { key: key(fewPeople), packSize: 12, pickNumber: 0, n: 300 },
-    ],
-    drafters: [
-      { key: key(loved), drafters: 20 },
-      { key: key(passed), drafters: 20 },
-      { key: key(fewPeople), drafters: PICK_MIN_DRAFTERS - 1 },
+  // Aggregated as `readPickStats` returns it: picks, the sum of their
+  // `pickScore`s (1 for a first pick, 0.0909 for an 11th of 12) and drafters.
+  const stats: PickStats = {
+    cards: [
+      { key: key(loved), picks: 300, scoreSum: 300, drafters: 20 },
+      { key: key(passed), picks: 300, scoreSum: 300 * (1 - 10 / 11), drafters: 20 },
+      { key: key(fewPeople), picks: 300, scoreSum: 300, drafters: PICK_MIN_DRAFTERS - 1 },
     ],
   };
-  const rate = exportRating(histogram);
+  const rate = exportRating(stats);
   const byRarity = exportRating(null);
 
   for (const c of [loved, passed, fewPeople, unseen]) {
@@ -175,7 +172,7 @@ const sheetNamed = (sheets: { name: string; lines: string[] }[], name: string) =
 
   // Into the file: rating moves, rarity does not.
   const { customCards } = parse(
-    toDraftmancerCubeFile([loved, passed, unseen], { pickHistogram: histogram }).text,
+    toDraftmancerCubeFile([loved, passed, unseen], { pickStats: stats }).text,
   );
   const entry = (name: string) => customCards.find((c) => c.name === name)!;
   expect(entry("Loved Common").rating === rate(loved), "the file must carry the pick-data rating");

@@ -36,10 +36,10 @@ import { addCubeCard, addCubeCards, createCube, getCubeById } from "../src/db/qu
 import { createDraftRow, recordPicks } from "../src/db/queries/drafts";
 import {
   getCardPopularity,
-  getPickHistogram,
+  getPickStats,
   listPublicCubesForSitemap,
   resetCardPopularityMemo,
-  resetPickHistogramMemo,
+  resetPickStatsMemo,
   searchCubes,
   SITEMAP_MIN_CARDS,
 } from "../src/db/queries/discovery";
@@ -325,12 +325,12 @@ try {
     created.push(drafter.id);
     const botKey = collapseIdentityKey(plainUnits[1]);
     const picksOf = async (key: string) => {
-      resetPickHistogramMemo();
-      const h = await getPickHistogram();
-      if (!h) throw new Error("getPickHistogram() returned null: its read failed");
+      resetPickStatsMemo();
+      const h = await getPickStats();
+      if (!h) throw new Error("getPickStats() returned null: its read failed");
       return {
-        picks: h.counts.filter((c) => c.key === key).reduce((sum, c) => sum + c.n, 0),
-        drafters: h.drafters.find((d) => d.key === key)?.drafters ?? 0,
+        picks: h.cards.find((c) => c.key === key)?.picks ?? 0,
+        drafters: h.cards.find((c) => c.key === key)?.drafters ?? 0,
       };
     };
     const pickBaseline = await picksOf(probeKey);

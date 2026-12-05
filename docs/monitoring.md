@@ -123,8 +123,8 @@
   refresh; reads on `/edit` or other mutating paths mean `revalidatePath` soft
   tags expiring the entry; a burst at each deploy means the cache key churned
   ([page-speed.md](page-speed.md) has all three).
-- **Each real pick-histogram read logs `pick quality: reading the human pick
-  histogram from the database`**, for the same reason. It is read when a
+- **Each real pick-stats read logs `pick quality: reading per-card human pick
+  stats from the database`**, for the same reason. It is read when a
   draft starts or a Draftmancer file downloads, and shared for six hours, so
   expect it rarely; the same three
   patterns mean the same three things.
