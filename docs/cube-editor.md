@@ -102,8 +102,10 @@
   as before. None of this relies on Vercel's Skew Protection, which would
   prevent the error at the platform.
 - **It has two type-aheads and only one of them touches the database.** Add
-  searches the whole card pool through `quickSearchAction` (two round trips per
-  debounced keystroke); a failed search shows the panel's error line, where an
+  searches the whole card pool through `quickSearchAction`, which runs the
+  search alongside the ownership gate rather than after it, so a debounced
+  keystroke costs one round trip in sequence and the rows are discarded if the
+  gate refuses; a failed search shows the panel's error line, where an
   `{ error }` used to read as no results. Remove/Replace searches **the cube's own contents**,
   which the page has already loaded to render the list, so it is passed down as
   a prop and filtered client-side for **no query at all**. The remove picker

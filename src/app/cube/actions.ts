@@ -99,15 +99,21 @@ async function underCubeLimit(ownerId: string): Promise<ActionState | null> {
 async function requireOwnedCube(
   cubeId: string,
 ): Promise<{ cube: Cube; profile: User } | { error: string }> {
-  const current = await getCurrentUser();
+  const validId = typeof cubeId === "string" && cubeId.length > 0;
+  // Who is asking and which cube they named are independent reads, and every
+  // write in the editor waits on both, so they travel together: one round trip
+  // in sequence instead of two. Nothing about the cube is returned until both
+  // checks below have passed.
+  const [current, cube] = await Promise.all([
+    getCurrentUser(),
+    validId ? getCubeById(cubeId) : Promise.resolve(null),
+  ]);
   if (!current?.profile) return { error: "You need to be signed in." };
   // Every cube mutation funnels through here, so the account-level stop goes
   // here too rather than being repeated per action.
   const suspended = suspensionError(current.profile);
   if (suspended) return suspended;
-  if (typeof cubeId !== "string" || cubeId.length === 0) return { error: "Cube not found." };
-
-  const cube = await getCubeById(cubeId);
+  if (!validId) return { error: "Cube not found." };
   if (!canEditCube(cube, current.profile.id)) return { error: "Cube not found." };
   return { cube, profile: current.profile };
 }
@@ -450,17 +456,22 @@ export async function addTargetAction(
   cardId: string,
   preferredCubeId: string | null,
 ): Promise<AddTargetState> {
-  const current = await getCurrentUser();
+  // The card and the remembered cube do not depend on who is asking, so all
+  // three reads share one round trip. The page only renders this control for a
+  // signed-in reader, so the reads are rarely wasted.
+  const [current, card, preferred] = await Promise.all([
+    getCurrentUser(),
+    getCardById(cardId),
+    preferredCubeId ? getCubeById(preferredCubeId) : Promise.resolve(null),
+  ]);
   if (!current?.profile) return { signedOut: true };
   const username = current.profile.username;
-
-  const card = await getCardById(cardId);
   if (!card) return { error: "Card not found." };
 
   let choice: CubeChoice | null = null;
-  if (preferredCubeId) {
-    const cube = await getCubeById(preferredCubeId);
-    if (cube && canEditCube(cube, current.profile.id)) {
+  if (preferred) {
+    const cube = preferred;
+    if (canEditCube(cube, current.profile.id)) {
       choice = { id: cube.id, name: cube.name, slug: cube.slug };
     }
   }
@@ -745,10 +756,13 @@ export async function quickSearchAction(
   query: string,
   allPrintings = false,
 ): Promise<{ error?: string; results: CardSuggestion[] }> {
-  const owned = await requireOwnedCube(cubeId);
+  // The search reads only the public card pool, so it runs alongside the gate
+  // rather than after it, and its rows are thrown away if the gate refuses.
+  const [owned, matches] = await Promise.all([
+    requireOwnedCube(cubeId),
+    quickSearchCards(query, { allPrintings: Boolean(allPrintings) }),
+  ]);
   if ("error" in owned) return { error: owned.error, results: [] };
-
-  const matches = await quickSearchCards(query, { allPrintings: Boolean(allPrintings) });
   return {
     results: matches.map((card) => ({
       card,
