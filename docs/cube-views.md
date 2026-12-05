@@ -120,6 +120,14 @@
   that scale entirely. Both views order domains through `compareColumns` in
   `src/lib/domain-columns.ts`, which is shared precisely so "sorted by colour"
   cannot come to mean two different things.
+- **Opening a card's box re-renders only the box.** The selection is state in
+  `CubeSections`, so the sections themselves are a memoised `SectionsBody`
+  taking the rows, the view, the density and a stable `onOpen`. Rendered
+  inline, every open and close redrew every tile of the cube (about 500 on a
+  big visual view) to draw one modal. In the visual view each section also
+  carries `content-visibility: auto`, so sections far off screen skip layout
+  and paint until scrolled near; `contain-intrinsic-size: auto` remembers
+  each one's drawn height so the scrollbar does not jump.
 - The visual view carries a floating **Back to top** button, since image tiles
   make for a very long page. It appears only past 600px of scroll and sits
   above the editor's Edit button; both are bottom-right, and stacking
