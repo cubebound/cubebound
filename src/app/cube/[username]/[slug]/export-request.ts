@@ -20,8 +20,11 @@
  * there is no cube on it to read.
  */
 
+import { track } from "@vercel/analytics/server";
+import { after } from "next/server";
+
 import type { CubeWithOwner } from "@/db/queries/cubes";
-import { canUseCube } from "@/lib/cube-access";
+import { canEditCube, canUseCube } from "@/lib/cube-access";
 import { loadCube, loadViewer } from "@/lib/cube-request";
 import { readDraftConfig, validateDraftConfig, type DraftConfig } from "@/lib/draft/config";
 
@@ -82,4 +85,41 @@ export async function readExportRequest(
   }
 
   return { cube, viewer, config, query };
+}
+
+/**
+ * Counts a served export as a Vercel Web Analytics custom event.
+ *
+ * Call it only once the response body exists: it is deliberately not part of
+ * `readExportRequest`, which would count refusals, and it runs server-side
+ * because ad blockers drop the browser beacon and a click counts downloads
+ * that then failed.
+ *
+ * **No cube or account is named.** An unlisted cube's URL is its secret, and
+ * the properties are coarse enums chosen to answer one question: are people
+ * other than the owner taking cubes away to draft? `viewer` comes first because
+ * Pro keeps a limited number of properties per event.
+ *
+ * **Only two headers are forwarded.** `track` copies any `cookie` it is handed
+ * onto its own request, and the cookie here is the Supabase session. It needs a
+ * user agent and an address to tell visitors apart, and nothing else.
+ *
+ * `after` sends it once the response has gone, so a slow insights endpoint never
+ * delays a download. In production the endpoint must be the custom domain:
+ * `VERCEL_URL`, the library's default, is behind Deployment Protection. See
+ * docs/monitoring.md.
+ */
+export function recordExport(
+  request: Request,
+  { cube, viewer }: Pick<ExportRequest, "cube" | "viewer">,
+  eventName: "export_draftmancer" | "export_pack_image",
+  extra: Record<string, string | number> = {},
+): void {
+  const profileId = viewer?.profile?.id;
+  const who = canEditCube(cube, profileId) ? "owner" : profileId ? "signed_in" : "anonymous";
+  const headers = {
+    "user-agent": request.headers.get("user-agent") ?? "",
+    "x-forwarded-for": request.headers.get("x-forwarded-for") ?? "",
+  };
+  after(() => track(eventName, { viewer: who, ...extra }, { headers }));
 }

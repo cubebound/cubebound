@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "@vercel/analytics";
 import { useRef, useState } from "react";
 
 import { toDeckList } from "@/lib/deck-export";
@@ -34,6 +35,9 @@ export default function DeckExport({ pool }: { pool: PoolCard[] }) {
     try {
       // Needs a secure context; the fallback selects the text so Ctrl+C works.
       await navigator.clipboard.writeText(value);
+      // Client-side because nothing reaches the server, so it undercounts: an
+      // ad blocker drops it, and so does a copy made by hand from the textarea.
+      track("export_deck_list", { board });
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {

@@ -17,7 +17,7 @@
 import { getCubeCardsForExport } from "@/db/queries/cubes";
 import { toDraftmancerCubeFile } from "@/lib/draftmancer-export";
 
-import { readExportRequest } from "../export-request";
+import { readExportRequest, recordExport } from "../export-request";
 
 // Reads the session cookie, so it could never be static anyway; stated rather
 // than inferred, matching every other route on the site.
@@ -33,6 +33,9 @@ export async function GET(
 
   const cards = await getCubeCardsForExport(cube.id);
   const file = toDraftmancerCubeFile(cards, { config, cubeName: cube.name });
+  // `seats` is the pod the file was sized for: the multiplayer question this
+  // event exists to answer.
+  recordExport(request, resolved, "export_draftmancer", { seats: config.seats });
 
   return new Response(file.text, {
     headers: {

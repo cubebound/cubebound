@@ -32,6 +32,44 @@
   that could not already see it. **The same reasoning would not cover a
   third-party analytics script** — moving to one means redacting cube paths
   through `beforeSend` first, the way session replay is off in Sentry.
+- **Exports are counted as Web Analytics custom events, and this list is the
+  registry.** Each answers one question: are people other than a cube's owner
+  taking it away to draft?
+
+  | Event | Sent from | Properties |
+  | --- | --- | --- |
+  | `export_draftmancer` | `draftmancer.txt` route, on a served file | `viewer`, `seats` |
+  | `export_pack_image` | `pack.png` route, downloads (`dl`) only | `viewer` |
+  | `export_deck_list` | `draft/deck-export.tsx`, after a clipboard write | `board` (`main` \| `side`) |
+
+  `viewer` is `owner`, `signed_in` or `anonymous`, from `canEditCube`. Adding
+  an event or a property also moves `/privacy` (see
+  [share-previews-and-seo.md](share-previews-and-seo.md)). **No event carries a cube slug, cube id or username.** The
+  pathname reasoning above covers what Vercel sees incidentally as the host; it
+  does not cover fields we choose to send, and an unlisted cube's URL is its
+  secret. **An event carries at most two properties**, to stay inside Pro's
+  per-event property limit, which is why `viewer` is listed first.
+- **The two route events are sent server-side by `recordExport`**
+  (`cube/[username]/[slug]/export-request.ts`), because an ad blocker drops the
+  browser beacon and a click would count downloads that then failed. It is
+  called only once the response body exists, never inside `readExportRequest`,
+  so a 404, 400 or 401 is never counted. `after()` sends it once the response
+  has gone, so a slow insights endpoint never delays a download.
+  **Only `user-agent` and `x-forwarded-for` are forwarded to `track`**:
+  `@vercel/analytics/server` copies any `cookie` header it is handed onto its
+  own POST, and the cookie on these requests is the Supabase session. The deck
+  list has no request to hook, so it is client-side; what that costs is in
+  [draft.md](draft.md).
+- **Server-side events need `VERCEL_WEB_ANALYTICS_ENDPOINT` set for Production
+  to `https://cubebound.gg/_vercel/insights/event`.** `track` posts to that
+  variable or else to `VERCEL_URL`, and in production `VERCEL_URL` is the
+  `*.vercel.app` host, which Deployment Protection (Vercel Authentication, on
+  for every deployment except custom domains) refuses. A full `https` value is
+  used as-is. **Without it the events fail silently**: the error reaches only
+  `console.error` in the runtime logs, and the dashboard simply shows no
+  server events. Locally there is no `VERCEL_URL`, so `track` sends nothing and
+  logs `[Vercel Web Analytics] Track "…"` to the dev server console, which is
+  how to check a change.
 
 ## Current state
 
@@ -53,17 +91,19 @@
   billed, and spend management is the control. Either way the levers are the
   same: keep per-request query counts low (see [page-speed.md](page-speed.md)), keep card images on Riot's CDN, keep crawlers off URL variants (`robots.ts`, see [share-previews-and-seo.md](share-previews-and-seo.md)), and check Vercel → Usage and
   Supabase → Usage for actual headroom rather than guessing.
-- **On Vercel's Hobby plan, Fluid Active CPU was the limit that bound**: 4
-  CPU-hours over a **rolling 30-day window**, not a billing cycle. Going over
-  pauses a Hobby project, and it stays paused until enough old usage ages out
-  of the window, so there is no reset date to wait for. It came within 10% of
-  that on 3 October 2026 with traffic flat day to day, which is why a slow
-  climb here is a warning and not noise, on any plan.
+- **The Vercel team is on Pro, billed since 12 November 2026**, so Vercel usage
+  past what is included is billed rather than pausing the project, and Web
+  Analytics custom events are available. **Before that, on Hobby, Fluid Active
+  CPU was the limit that bound**: 4 CPU-hours over a **rolling 30-day window**,
+  and going over would have paused the project until old usage aged out. It
+  came within 10% of that on 3 October 2026 with traffic flat day to day, which
+  is why the middleware work below happened, and why a slow climb here is
+  still a warning and not noise: on Pro it is a bill.
 - **Look under Usage → Fluid Active CPU, and use its Type tab.** That splits
   middleware from functions, which is the first question to answer: at that
   alert, middleware was 49% of the total. Per-route CPU needs Observability
-  Plus, an add-on not available on Hobby; without it the Type and Runtime tabs
-  are the resolution there is.
+  Plus, an add-on that was not available on Hobby; without it the Type and
+  Runtime tabs are the resolution there is.
 - **Supabase egress is a metered quota, and it is the one that has been
   exceeded.** The free plan's 5 GB a cycle was overrun in November 2026 (5.9
   GB), and going over a free quota ends in the project being restricted after a
