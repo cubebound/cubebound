@@ -288,6 +288,8 @@ function CardButton({
           <CardArt
             src={cardThumb(card.imageThumb)}
             name={card.name}
+            // A pack is one screen of cards you are about to choose between.
+            priority
             className="object-contain"
           />
         </div>

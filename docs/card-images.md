@@ -50,3 +50,13 @@
   the five-column-and-up tile only: below five columns the tile asks for
   `cardFull(source, landscape)` instead, so there the layer is a fresh fetch,
   though for a portrait card the full image above it is then the cached one.
+- **The first screen of art loads at once; everything else stays lazy.**
+  `CardArt` takes `priority` (`loading="eager"`, `fetchPriority="high"`), and
+  only what is on screen when a page opens sets it: the first 12 tiles of
+  `/cards` (`FIRST_SCREEN_TILES`, two rows at the widest layout), the first 12
+  of a cube's visual view counted across sections, and every card of a draft
+  pack. Lazy loading waits for layout to show an image is near the viewport,
+  which for the first row is pure delay, and the browser then queues sixty
+  tiles at equal priority. Marking more than the first screen spends the hint
+  on nothing. Every card image also decodes off the main thread
+  (`decoding="async"`).

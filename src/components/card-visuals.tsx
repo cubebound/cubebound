@@ -441,9 +441,12 @@ export function CardTile({
   wide = false,
   bare = false,
   printedShape = false,
+  priority = false,
 }: {
   card: BrowseCard;
   onOpen: () => void;
+  /** On the first screen: load now and first. See `CardArt`'s `priority`. */
+  priority?: boolean;
   /** Rendered under the tile. Must not contain the tile's own button. */
   action?: ReactNode;
   showPrintingCount?: boolean;
@@ -509,6 +512,7 @@ export function CardTile({
             src={thumb}
             name={card.name}
             turned={landscape && !asPrinted}
+            priority={priority}
             className="object-cover transition group-hover:scale-[1.02]"
           />
           {/* Printing count is a bare number, not "×N" — that reads as a

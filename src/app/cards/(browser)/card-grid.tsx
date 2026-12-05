@@ -7,6 +7,8 @@ import { CARD_GRID_CLASS, CardDetail, CardTile } from "@/components/card-visuals
 import type { BrowseCard } from "@/db/queries/cards";
 import type { CardPopularityView } from "@/lib/card-popularity";
 
+const FIRST_SCREEN_TILES = 12;
+
 export default function CardGrid({
   cards,
   popularity = {},
@@ -28,8 +30,14 @@ export default function CardGrid({
   return (
     <>
       <ul className={CARD_GRID_CLASS}>
-        {cards.map((card) => (
-          <CardTile key={card.id} card={card} onOpen={() => setSelected(card)} />
+        {cards.map((card, index) => (
+          <CardTile
+            key={card.id}
+            card={card}
+            onOpen={() => setSelected(card)}
+            // Two rows at the widest layout: the first screen, and no more.
+            priority={index < FIRST_SCREEN_TILES}
+          />
         ))}
       </ul>
       {selected && (

@@ -96,6 +96,11 @@ export default function CubeSections({
     );
   }
 
+  // The first screen of tiles, counted across sections in render order, loads
+  // at once and ahead of the rest (see CardArt's `priority`). A local counter,
+  // so every render starts again from zero.
+  let firstScreen = 12;
+
   const bySection = new Map<CubeSection, CubeCardRow[]>();
   for (const section of sections) bySection.set(section, []);
   for (const card of cards) bySection.get(card.section)?.push(card);
@@ -149,6 +154,7 @@ export default function CubeSections({
                       printedShape={allLandscape}
                       showPrintingCount={false}
                       wide={perRow !== undefined && perRow <= 4}
+                      priority={firstScreen-- > 0}
                       onOpen={() => setSelectedKey(rowKey(copy.card))}
                     />
                   ))}
