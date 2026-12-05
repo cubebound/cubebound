@@ -135,13 +135,16 @@ written here, with its date.
     [card-browser.md](card-browser.md), [card-images.md](card-images.md) and
     [draft.md](draft.md).
 
+6n. ✅ Smarter bots, item 9 pulled forward ahead of item 8 by the owner on 4
+    December 2026: version-2 bots that read inputs frozen at draft start, weigh
+    power cost when splashing, and rate cards by real human pick order before
+    rarity, which the Draftmancer export's ratings now follow too. Merged
+    `478d96a`, with draft reads trimmed for Supabase egress in the same branch.
+    See [draft.md](draft.md) and [exports.md](exports.md).
+
 **Next**
 
 8. The Draftmancer round trip — a spike, not a build.
-9. Smarter bots. Pulled forward ahead of item 8 by the owner on 4 December
-   2026: version-2 bots that read inputs frozen at draft start, weigh power
-   cost when splashing, and rate cards by real human pick order before rarity.
-   See [draft.md](draft.md).
 
 **Workflow** (items 10 to 14, all of which are about how the work gets done rather
 than what ships)
@@ -157,7 +160,7 @@ draft lobbies are **not being built**: item 8, the Draftmancer handoff, is the
 answer instead. **Limited formats are not being built either**, decided 27
 September 2026: no sealed tab, no retail sealed or retail draft at printed odds,
 because Rift Atlas's sealed builder already does it well; item 7 was removed
-for that reason, and 8 and 9 keep their numbers. Also parked: one shared filter expression language (the card pool
+for that reason, and the items after it kept their numbers. Also parked: one shared filter expression language (the card pool
 is small enough that it is not required yet), proxy sheets, a deck builder over a
 drafted pool, cube snapshots, a public read API, surfacing draftability on the cube
 page, and anything needing a migration. The doc records your reason for each.
