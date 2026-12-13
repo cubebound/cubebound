@@ -141,6 +141,13 @@ written here, with its date.
     rarity, which the Draftmancer export's ratings now follow too. Merged
     `478d96a`, with draft reads trimmed for Supabase egress in the same branch.
     See [draft.md](draft.md) and [exports.md](exports.md).
+6o. ✅ The popularity read runs once an hour, from a cron, a follow-up to 6k
+    after production still showed about 67 reads a day, most of them on `/`
+    for Sentry's uptime monitor: a stale shared entry read under Suspense
+    never refreshes. Each hour is now its own entry, written fifteen minutes
+    ahead by `/api/cron/card-popularity` (vercel.json). Shipped on branch
+    `popularity-cron`; see [discovery.md](discovery.md) and
+    [page-speed.md](page-speed.md).
 
 **Next**
 

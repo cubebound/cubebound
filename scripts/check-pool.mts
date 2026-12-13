@@ -42,6 +42,9 @@ import { memoize } from "../src/lib/memo";
 import {
   getCardPopularity,
   getPickStats,
+  POPULARITY_SHARED_REVALIDATE_S,
+  POPULARITY_WARM_LEAD_MS,
+  popularityPeriodAt,
   resetCardPopularityMemo,
   resetPickStatsMemo,
 } from "../src/db/queries/discovery";
@@ -272,10 +275,51 @@ try {
   const popularitySource = readFileSync("src/db/queries/discovery.ts", "utf8");
   expect(
     !/cacheIf:\s*\(value\)\s*=>\s*Date\.now\(\)\s*-\s*value\.readAt/.test(popularitySource) &&
-      /ttlFor:[\s\S]{0,200}POPULARITY_STALE_RETRY_MS/.test(popularitySource),
-    "popularityMemo must hold a stale shared snapshot for POPULARITY_STALE_RETRY_MS via " +
-      "ttlFor, not refuse it with cacheIf: refusing it multiplied the database reads",
+      /ttlFor:[\s\S]{0,200}value\.period\s*===\s*popularityPeriodAt\(Date\.now\(\)\)/.test(
+        popularitySource,
+      ),
+    "popularityMemo must keep a snapshot only while its hour is current, via ttlFor on " +
+      "value.period: a page under Suspense cannot refresh a stale shared entry (src/db/cache.ts)",
   );
+
+  // ---- popularity is written ahead of its hour by a cron -----------------
+  // A stale shared entry read under Suspense never refreshes: its background
+  // read is frozen and fails, so the read ran 4-6 times an hour. Entries are
+  // keyed by hour and the cron writes the next one before the hour turns.
+  {
+    const hour = 60 * 60_000;
+    const base = 500_000 * hour;
+    const warmTarget = (minute: number) =>
+      popularityPeriodAt(base + minute * 60_000 + POPULARITY_WARM_LEAD_MS);
+    expect(
+      warmTarget(50) === popularityPeriodAt(base) + 1 &&
+        warmTarget(30) === popularityPeriodAt(base),
+      "the warm at :50 must target the next hour and a call at :30 the current one",
+    );
+    expect(
+      POPULARITY_SHARED_REVALIDATE_S * 1000 > hour + POPULARITY_WARM_LEAD_MS,
+      "a popularity shared entry must outlive its hour plus the warm lead, or it goes " +
+        "stale in use and pages start background refreshes that never land",
+    );
+    const route = readFileSync("src/app/api/cron/card-popularity/route.ts", "utf8");
+    expect(
+      /export const dynamic\s*=\s*"force-dynamic"/.test(route) &&
+        /warmCardPopularity\(/.test(route),
+      "the cron route must be force-dynamic and call warmCardPopularity()",
+    );
+    const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as {
+      crons?: { path: string; schedule: string }[];
+    };
+    const cron = vercel.crons?.find((c) => c.path === "/api/cron/card-popularity");
+    const minute = cron ? Number(cron.schedule.split(" ")[0]) : NaN;
+    expect(
+      cron !== undefined &&
+        /^\d+ \* \* \* \*$/.test(cron.schedule) &&
+        minute * 60_000 + POPULARITY_WARM_LEAD_MS >= hour,
+      `vercel.json must run /api/cron/card-popularity hourly at a minute that, plus the ` +
+        `warm lead, crosses the hour (got ${JSON.stringify(cron)})`,
+    );
+  }
 
   // ---- arrays still decode without the driver's type lookup -------------
   // `fetch_types: false` (src/db/index.ts) means a raw `sql` array arrives as a
@@ -307,7 +351,7 @@ try {
   // 2026. These two were most of it.
   const discoverySource = readFileSync("src/db/queries/discovery.ts", "utf8");
   expect(
-    /sharedCache\([\s\S]{0,200}readCubeCardSets\(\)/.test(discoverySource),
+    /sharedCache\([\s\S]{0,400}readCubeCardSets\(\)/.test(discoverySource),
     "readCubeCardSets must be read through sharedCache (src/db/cache.ts)",
   );
   expect(

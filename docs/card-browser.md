@@ -93,8 +93,8 @@
   printed order or most played (the two orders a page opens in), so at most
   four entries and no way for a crafted querystring to grow the map. Anything else reads through.
   They stay in-process only too, not behind `sharedCache`: the most-played page
-  is ordered by the popularity snapshot, which is already up to an hour old,
-  and a shared layer on top would stack the staleness. The cached object is
+  is ordered by the popularity snapshot, which is already cached by the hour
+  ([discovery.md](discovery.md)), and a shared layer on top would stack the staleness. The cached object is
   shared between requests, so nothing may mutate it — callers render it and
   nothing more; if that changes, copy on read.
 - **A set's printed name comes from the stored raw payload**

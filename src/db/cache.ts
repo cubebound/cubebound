@@ -27,8 +27,18 @@ import { unstable_cache } from "next/cache";
  *   failures if they are to reach Sentry.
  * - That refresh is deduped per request (`workStore.pendingRevalidates`), not
  *   per instance: until it lands, every request that reaches this layer starts
- *   its own `read`. A memo in front should hold a stale value briefly
- *   (`ttlFor`), not refuse it.
+ *   its own `read`.
+ * - **A page only keeps alive the refreshes that exist when its shell is
+ *   ready** (`executeRevalidates` in app-render copies `pendingRevalidates`
+ *   once, then hands that copy to `waitUntil`). A refresh started inside a
+ *   `<Suspense>` section or under a `loading.tsx` is frozen with the function
+ *   when the response ends and fails on the next thaw as `CONNECT_TIMEOUT`. A
+ *   route handler or server action keeps its refreshes alive. So an entry read
+ *   under Suspense should never be allowed to go stale in use: key it by
+ *   period and have a cron write the next one ahead (card popularity does).
+ *
+ * Arguments are passed through and become part of the cache key, which is how
+ * a period-keyed entry is read.
  *
  * **Outside a Next server it reads directly.** `unstable_cache` throws without
  * Next's incremental cache, and the check scripts call these readers under
@@ -39,16 +49,16 @@ import { unstable_cache } from "next/cache";
  * outlive a deploy, and Next keys on the callback's source text, which does
  * not change when a column list it spreads changes in another place.
  */
-export function sharedCache<T>(
-  read: () => Promise<T>,
+export function sharedCache<A extends unknown[], T>(
+  read: (...args: A) => Promise<T>,
   key: string[],
   options: { revalidate: number; tags: string[]; warnAboveBytes?: number },
-): () => Promise<T> {
+): (...args: A) => Promise<T> {
   if (!process.env.NEXT_RUNTIME) return read;
 
   return unstable_cache(
-    async () => {
-      const value = await read();
+    async (...args: A) => {
+      const value = await read(...args);
       if (options.warnAboveBytes) {
         const bytes = JSON.stringify(value).length;
         if (bytes > options.warnAboveBytes) {

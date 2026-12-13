@@ -38,6 +38,9 @@
 /robots.txt  /sitemap.xml             crawl rules; static pages + public cubes and
                                       profiles + the card pages that exist
 /opengraph-image                      share previews — also under /cube/… and /u/…
+/api/cron/card-popularity             Vercel Cron, hourly at :50 (vercel.json) — writes the
+                                      next hour's popularity entry; 204, no body, not navigable,
+                                      so no loading.tsx; see [discovery.md](discovery.md)
 ```
 
 - **A card page decides whether it exists in `layout.tsx`**, above its
