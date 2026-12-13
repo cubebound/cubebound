@@ -145,8 +145,8 @@ written here, with its date.
     after production still showed about 67 reads a day, most of them on `/`
     for Sentry's uptime monitor: a stale shared entry read under Suspense
     never refreshes. Each hour is now its own entry, written fifteen minutes
-    ahead by `/api/cron/card-popularity` (vercel.json). Shipped on branch
-    `popularity-cron`; see [discovery.md](discovery.md) and
+    ahead by `/api/cron/card-popularity` (vercel.json). Merged `2438f02`
+    on 13 December 2026; see [discovery.md](discovery.md) and
     [page-speed.md](page-speed.md).
 
 **Next**
