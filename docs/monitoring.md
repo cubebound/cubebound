@@ -118,11 +118,14 @@
   cache that fixed it, is in [page-speed.md](page-speed.md).
 - **Each real popularity read logs `card popularity: reading every cube's
   card set from the database`**, so Vercel's runtime logs show when and under
-  which path it ran, which `pg_stat_statements` cannot. Expect about one an
-  hour. Reads clustered just after the hour mean per-instance copies of the
-  refresh; reads on `/edit` or other mutating paths mean `revalidatePath` soft
-  tags expiring the entry; a burst at each deploy means the cache key churned
-  ([page-speed.md](page-speed.md) has all three).
+  which path it ran, which `pg_stat_statements` cannot. Expect about 24 a day,
+  at `:50`, under `/api/cron/card-popularity`, the cron writing the next hour
+  ahead ([discovery.md](discovery.md)). Reads under `/` or a card page mean the
+  cron missed and a page read in the foreground; several an hour there mean a
+  stale entry's refresh is being frozen under Suspense again; reads on `/edit`
+  or other mutating paths mean `revalidatePath` soft tags expiring the entry; a
+  burst at each deploy means the cache key churned
+  ([page-speed.md](page-speed.md) has the last three).
 - **Each real pick-stats read logs `pick quality: reading per-card human pick
   stats from the database`**, for the same reason. It is read when a
   draft starts or a Draftmancer file downloads, and shared for six hours, so

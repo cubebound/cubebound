@@ -368,25 +368,45 @@ export async function readCubeCardSets(): Promise<CubeCardSet[]> {
 }
 
 /**
- * An hour, against five minutes for the card pool.
+ * Popularity is read once an hour, per hour: the shared entry is keyed by the
+ * hour it belongs to (`popularityPeriodAt`), not refreshed in place.
  *
  * This describes what people have *built*, which moves as they edit, so it
  * cannot be pinned to the sync the way the filter options are. But it is a
  * whole-table read, and nothing on screen is wrong for being an hour behind:
  * a percentage over hundreds of cubes does not visibly move when one card is
- * added. A new card's first appearance shows up within the hour.
+ * added.
  *
- * The hour is the **shared** layer's. Each instance then holds the summary for
- * `POPULARITY_LOCAL_TTL_MS`, so the worst case is the hour plus five minutes,
- * not two hours. A summary the shared layer hands back already past its hour
- * is held for `POPULARITY_STALE_RETRY_MS` only (see `popularityMemo`).
+ * Why keyed rather than refreshed: `/` and the card pages read this inside
+ * `<Suspense>`, where a stale entry's background refresh is frozen with the
+ * function and fails (src/db/cache.ts). So the read ran four to six times an
+ * hour in production, each one failing and the next request trying again. A
+ * cron (`/api/cron/card-popularity`, vercel.json) writes the next hour's entry
+ * `POPULARITY_WARM_LEAD_MS` before the hour, from a route handler, where
+ * nothing is frozen. When the hour turns, pages find it already there.
+ *
+ * The shared entry outlives its hour (`POPULARITY_SHARED_REVALIDATE_S`), so it
+ * is never stale while in use and never starts a background refresh. Each
+ * instance then holds the summary for `POPULARITY_LOCAL_TTL_MS` within the hour,
+ * so the worst case is about seventy minutes behind: written fifteen minutes
+ * early, served to the end of its hour, held five minutes past it.
+ *
+ * Without the cron (local dev, a preview, a missed run) the first request of
+ * the hour reads it instead, in the foreground: correct, just slower once.
  */
-const POPULARITY_TTL_MS = 60 * 60_000;
+const POPULARITY_PERIOD_MS = 60 * 60_000;
 const POPULARITY_LOCAL_TTL_MS = 5 * 60_000;
-const POPULARITY_STALE_RETRY_MS = 30_000;
+export const POPULARITY_WARM_LEAD_MS = 15 * 60_000;
+export const POPULARITY_SHARED_REVALIDATE_S = 2 * 60 * 60;
+
+/** The hour `ms` falls in, as the number of whole hours since the epoch. */
+export function popularityPeriodAt(ms: number): number {
+  return Math.floor(ms / POPULARITY_PERIOD_MS);
+}
 
 /**
- * The raw sets, shared across instances (`sharedCache`, src/db/cache.ts).
+ * The raw sets for one hour, shared across instances (`sharedCache`,
+ * src/db/cache.ts). The period argument is part of the cache key.
  *
  * This read was a fifth of the project's Supabase egress while it was only
  * memoised in-process: up to a megabyte, paid by every cold instance. The raw
@@ -402,17 +422,21 @@ const POPULARITY_STALE_RETRY_MS = 30_000;
  * count them, with the path and time that triggered each (monitoring.md).
  */
 const readSharedCardSets = sharedCache(
-  async () => {
+  async (period: number) => {
     try {
       console.info("card popularity: reading every cube's card set from the database");
-      return { readAt: Date.now(), sets: await readCubeCardSets() };
+      return { period, readAt: Date.now(), sets: await readCubeCardSets() };
     } catch (error) {
       Sentry.captureException(error);
       throw error;
     }
   },
-  ["card-popularity", "v1"],
-  { revalidate: POPULARITY_TTL_MS / 1000, tags: ["card-popularity"], warnAboveBytes: 1_500_000 },
+  ["card-popularity", "v2"],
+  {
+    revalidate: POPULARITY_SHARED_REVALIDATE_S,
+    tags: ["card-popularity"],
+    warnAboveBytes: 1_500_000,
+  },
 );
 
 /**
@@ -434,31 +458,40 @@ const readSharedCardSets = sharedCache(
  * under every card, which is a wrong statement rather than a missing one.
  * Callers that would rather degrade than fail (`sitemap.ts`) catch it themselves.
  *
- * In front of the shared layer, which does not share an in-flight read. A
- * value the shared cache hands back already older than its hour (it serves
- * stale while it refreshes, so after a quiet spell that can be days) is kept
- * for thirty seconds, not five minutes, so the refresh is picked up promptly.
- * It used to be not kept at all, which sent every request back to the shared
- * layer, and each of those started its own database read until the refresh
- * landed: the read ran about 85 times a day in production, not 24.
+ * A summary is kept for five minutes while its hour is current and not at all
+ * once the hour has turned, so the next call asks for the new hour's entry.
  */
 const popularityMemo = memoize(
   POPULARITY_LOCAL_TTL_MS,
   async () => {
-    const { readAt, sets } = await readSharedCardSets();
-    return { readAt, snapshot: summarise(sets) };
+    const { period, readAt, sets } = await readSharedCardSets(popularityPeriodAt(Date.now()));
+    return { period, readAt, snapshot: summarise(sets) };
   },
   {
     ttlFor: (value) =>
-      Date.now() - value.readAt < POPULARITY_TTL_MS
-        ? POPULARITY_LOCAL_TTL_MS
-        : POPULARITY_STALE_RETRY_MS,
+      value.period === popularityPeriodAt(Date.now()) ? POPULARITY_LOCAL_TTL_MS : 0,
     onStaleError: (error) => {
       Sentry.captureException(error);
       console.error("card popularity refresh failed; serving the previous snapshot", error);
     },
   },
 );
+
+/**
+ * Write the shared entry for the hour starting within `POPULARITY_WARM_LEAD_MS`
+ * of now, so pages never have to. Called by the cron route; returns the period
+ * written. Memoised for a minute so a retried or doubled cron call costs one
+ * read at most.
+ */
+const warmMemo = memoize(60_000, async () => {
+  const period = popularityPeriodAt(Date.now() + POPULARITY_WARM_LEAD_MS);
+  await readSharedCardSets(period);
+  return period;
+});
+
+export function warmCardPopularity(): Promise<number> {
+  return warmMemo.get();
+}
 
 export async function getCardPopularity(): Promise<PopularitySnapshot> {
   return (await popularityMemo.get()).snapshot;

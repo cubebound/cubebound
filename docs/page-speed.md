@@ -113,6 +113,16 @@ Two things dominate, and neither is the amount of data.
     (`ttlFor`), not refuse it with `cacheIf`: refusing it is what multiplied
     the popularity read, and keeping it the full window stacks the two
     staleness windows.
+  - **A page keeps alive only the refreshes that exist when its shell is
+    ready.** Next copies `pendingRevalidates` once, then hands that copy to
+    `waitUntil`, so a refresh started inside a `<Suspense>` section or under a
+    `loading.tsx` is frozen with the function when the response ends, and
+    fails on the next thaw as `CONNECT_TIMEOUT`. The entry stays stale and the
+    next request starts another. A route handler or a server action keeps its
+    refreshes alive. **So an entry read under Suspense must never go stale in
+    use: key it by period and have a cron write the next one ahead.** Arguments
+    to a `sharedCache` reader are part of its key, which is how a period
+    reaches it. Card popularity is built that way ([discovery.md](discovery.md)).
   - **`revalidatePath` expires shared entries too.** `unstable_cache` passes
     the request's implicit path tags as soft tags, so `revalidatePath(p)`
     expires entries read under `p`, and `revalidatePath('/', 'layout')`

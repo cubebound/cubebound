@@ -166,7 +166,7 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   `cubes` still correlates outward. Worth knowing before adding a second join.
   The `array_agg` is decoded with `.mapWith(cards.tags)`, and must stay that
   way, for the reason in [database.md](database.md).
-- **An hour of TTL, against the card pool's five minutes.** These numbers
+- **An hour per entry, against the card pool's five minutes.** These numbers
   describe what people have *built*, so they cannot be pinned to the sync the
   way the filter options are — but nothing on screen is wrong for being an hour
   behind, because a percentage over hundreds of cubes does not visibly move when
@@ -179,21 +179,34 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   than the summary because the summary holds Maps and pairings need each cube's
   whole set. They include private cubes' card lists, which is server-side
   storage never sent to a client, the same as the in-process snapshot always
-  was. They are stored with the time they were read, and the in-process memo's
-  `ttlFor` keeps a value already older than the hour for thirty seconds
-  (`POPULARITY_STALE_RETRY_MS`) instead of five minutes: the shared cache
-  serves stale while it refreshes, so after a quiet spell it can hand back
-  something days old. **It used to refuse such a value outright**
-  (`cacheIf`), and that sent every request back to the shared layer, each one
-  starting its own database read until the refresh landed, for the reason in
-  [page-speed.md](page-speed.md): production ran this read about 85 times a
-  day, not 24. **The worst case is about an hour plus five minutes** (plus up
-  to thirty seconds), not two hours. The shared reader reports its own failures
-  to Sentry, because Next swallows a failed background refresh, and logs each
-  real database read ([monitoring.md](monitoring.md)). The entry carries the
-  tag `card-popularity`, but nothing calls `revalidateTag`, for the reason in
-  the `resetCardPopularityMemo` bullet below; a `revalidatePath` can still
-  expire it ([page-speed.md](page-speed.md)).
+  was.
+- **Each hour is its own shared entry, written ahead by a cron, never
+  refreshed in place.** `readSharedCardSets(period)` takes the hour
+  (`popularityPeriodAt`) as an argument, so it is part of the key
+  (`["card-popularity", "v2"]`), and the entry's `revalidate` is two hours, so
+  it is never stale while its hour is in use. `/` and the card pages read
+  popularity under `<Suspense>`, where a stale entry's background refresh is
+  frozen and fails ([page-speed.md](page-speed.md)), so each request after it
+  tried again: production ran the read four to six times an hour, about 67 a
+  day, mostly on `/` for Sentry's uptime monitor. Two earlier fixes, refusing a
+  stale value (about 85 a day) and then holding it for thirty seconds, treated
+  the symptom. Now `/api/cron/card-popularity` (vercel.json, at `:50`) calls
+  `warmCardPopularity`, which writes the entry for the hour beginning within
+  `POPULARITY_WARM_LEAD_MS` (fifteen minutes) from a route handler, where
+  nothing is frozen, and is memoised for a minute so a doubled call costs one
+  read. The in-process memo's `ttlFor` keeps a summary five minutes while its
+  hour is current and not at all once it turns. **The worst case is about
+  seventy minutes behind**: written fifteen minutes early, served to the end of
+  its hour, held five minutes past it. **Vercel runs crons only on production
+  deployments**, so locally, on a preview or after a missed run the first
+  request of the hour reads it in the foreground: correct, just slower once.
+  `check:pool` holds the lead, the two-hour lifetime and the schedule together.
+- **The shared reader reports its own failures to Sentry**, because Next
+  swallows a failed background refresh, and logs each real database read
+  ([monitoring.md](monitoring.md)). The entry carries the tag
+  `card-popularity`, but nothing calls `revalidateTag`, for the reason in the
+  `resetCardPopularityMemo` bullet below; a `revalidatePath` can still expire
+  it ([page-speed.md](page-speed.md)).
 - **The shared in-flight promise is the point of the memo, not a refinement of
   it**, and it matters most here: this read scans every qualifying cube rather
   than a page of sixty. `memoize` provides it, for the reason in

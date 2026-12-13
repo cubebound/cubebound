@@ -55,6 +55,13 @@ Audited before the first wide share. What was checked, and what it turned up.
   but the magic-link endpoint is still there and still unthrottled.
 - **No report or takedown path** for user-written cube text now that Explore
   indexes it. That matters more the wider this goes.
+- **`/api/cron/card-popularity` is unauthenticated.** Anyone can call it, and
+  it carries no `CRON_SECRET` check. Accepted because it returns nothing (204
+  or 500, no body), and it reads through the shared cache behind a memo held
+  for a minute, so once an hour's entry exists a call costs no database read
+  at all: the most a caller can force is the hourly read the cron pays
+  anyway, a few minutes earlier than it would have run. If that changes, gate it on Vercel's `CRON_SECRET`
+  bearer header.
 
 **Also fixed, after measuring rather than assuming:**
 - **The OG image routes are the most expensive unauthenticated endpoint** — a
