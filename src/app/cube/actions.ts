@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
@@ -155,11 +155,17 @@ function editorPath(username: string, slug: string): string {
   return `/cube/${username}/${slug}/edit`;
 }
 
-/** Refreshes the editor and the owner's cube list after a change. */
-function revalidateCube(username: string, slug: string): void {
-  revalidatePath(editorPath(username, slug));
-  revalidatePath(`/cube/${username}/${slug}/settings`);
-  revalidatePath("/cubes");
+/**
+ * Re-renders the page the action was called from, after a change.
+ *
+ * `refresh()` rather than `revalidatePath`: every route is dynamic, so the
+ * editor, settings and `/cubes` fetch fresh data on their next visit anyway,
+ * and a `revalidatePath` tag would expire every shared-cache entry the
+ * re-render reads (the card pool, popularity) and force them from the
+ * database in the foreground. See docs/page-speed.md.
+ */
+function revalidateCube(): void {
+  refresh();
 }
 
 type CubeMetadata = { name: string; description: string | null; visibility: CubeVisibility };
@@ -267,7 +273,7 @@ export async function createCubeAction(
     entries,
   );
 
-  revalidatePath("/cubes");
+  refresh();
   redirect(editorPath(current.profile.username, cube.slug));
 }
 
@@ -332,7 +338,7 @@ export async function updateCubeAction(
     await logChange(owned, { kind: "details_edited", fromValue: before, toValue: after });
   }
 
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   redirect(editorPath(owned.profile.username, owned.cube.slug));
 }
 
@@ -370,7 +376,7 @@ export async function updatePrimerAction(
     });
   }
 
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return { saved: true };
 }
 
@@ -389,7 +395,7 @@ export async function deleteCubeAction(
   }
 
   await deleteCube(owned.cube.id);
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   redirect("/cubes");
 }
 
@@ -420,7 +426,7 @@ export async function addCardAction(
     quantity: 1,
     toSection: target,
   });
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return {};
 }
 
@@ -536,7 +542,7 @@ export async function removeCardAction(
       fromSection: section,
     });
   }
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return {};
 }
 
@@ -573,7 +579,7 @@ export async function adjustQuantityAction(
     quantity: Math.abs(delta),
     ...(delta > 0 ? { toSection: section } : { fromSection: section }),
   });
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return { quantity };
 }
 
@@ -600,7 +606,7 @@ export async function moveCardAction(
       toSection: to,
     });
   }
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return {};
 }
 
@@ -636,7 +642,7 @@ export async function swapPrintingAction(
       toValue: toCardId,
     });
   }
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return {};
 }
 
@@ -669,8 +675,7 @@ export async function setCubeCoverAction(
   }
 
   await setCubeCover(owned.cube.id, cardId);
-  revalidateCube(owned.profile.username, owned.cube.slug);
-  revalidatePath(`/cube/${owned.profile.username}/${owned.cube.slug}`);
+  revalidateCube();
   return {};
 }
 
@@ -724,7 +729,7 @@ export async function cloneCubeAction(
     toValue: clone.name,
   });
 
-  revalidatePath("/cubes");
+  refresh();
   redirect(editorPath(current.profile.username, clone.slug));
 }
 
@@ -875,7 +880,7 @@ export async function createCubeFromListAction(
     merge.rows,
   );
 
-  revalidatePath("/cubes");
+  refresh();
   return {
     added: merge.totalCopies,
     path: editorPath(creator.profile.username, cube.slug),
@@ -944,7 +949,7 @@ export async function commitImportAction(
     toValue: String(entries.length),
   });
 
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return { added: copies };
 }
 
@@ -1098,6 +1103,6 @@ export async function saveCubeEditsAction(
     })),
   );
 
-  revalidateCube(owned.profile.username, owned.cube.slug);
+  revalidateCube();
   return { applied: log.reduce((sum, entry) => sum + (entry.quantity ?? 0), 0) };
 }

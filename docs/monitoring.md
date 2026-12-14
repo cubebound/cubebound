@@ -122,10 +122,19 @@
   at `:50`, under `/api/cron/card-popularity`, the cron writing the next hour
   ahead ([discovery.md](discovery.md)). Reads under `/` or a card page mean the
   cron missed and a page read in the foreground; several an hour there mean a
-  stale entry's refresh is being frozen under Suspense again; reads on `/edit`
-  or other mutating paths mean `revalidatePath` soft tags expiring the entry; a
-  burst at each deploy means the cache key churned
-  ([page-speed.md](page-speed.md) has the last three).
+  stale entry's refresh is being frozen under Suspense again; a read on a
+  server action's POST, such as a `/cube/*/edit` save, is a regression, an
+  action back on `revalidatePath` (only sign-in, settings and moderation
+  actions may expire it that way); a burst at each deploy means the cache key
+  churned ([page-speed.md](page-speed.md) has the last three).
+- **Each real card-pool read logs `card pool: reading every card row from the
+  database`**, for the same reason: it is the widest read on the site. The
+  shared entry lives six hours, so expect a handful a day, under whichever
+  cube or card page found it stale, plus one after a deploy that changes its
+  key. A read on an action's POST is the same regression as above. Many an
+  hour on cube paths would be the frozen-refresh pattern again, since cube
+  pages read the pool under `loading.tsx`; that is unverified, and would
+  want the cron treatment popularity got.
 - **Each real pick-stats read logs `pick quality: reading per-card human pick
   stats from the database`**, for the same reason. It is read when a
   draft starts or a Draftmancer file downloads, and shared for six hours, so

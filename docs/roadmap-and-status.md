@@ -148,6 +148,12 @@ written here, with its date.
     ahead by `/api/cron/card-popularity` (vercel.json). Merged `2438f02`
     on 13 December 2026; see [discovery.md](discovery.md) and
     [page-speed.md](page-speed.md).
+6p. Server actions stop forcing shared-cache reads, a follow-up to 6h/6o,
+    approved by the owner on 13 December 2026: every editor save was
+    re-reading the card pool and popularity from the database, because an
+    action's `revalidatePath` expired them. Actions now re-render with
+    `refresh()`, and each real card-pool read is logged. No migration; see
+    [page-speed.md](page-speed.md) and [monitoring.md](monitoring.md).
 
 **Next**
 

@@ -23,7 +23,7 @@
   same cards under another heading. **The URL stays the source of truth**: a
   click `pushState`s the tab's URL, the active tab is read back through
   `useSearchParams`, so Back and Forward move between tabs, a copied link opens
-  on its tab, and an action's revalidation re-renders for the tab you are on.
+  on its tab, and an action's `refresh()` re-renders for the tab you are on.
   **Panels are hidden, not unmounted**, so returning to a 500-tile Mainboard
   redraws nothing and a half-written primer survives a look at Analytics. The
   price is that every visit reads the change log (one capped, indexed query in
