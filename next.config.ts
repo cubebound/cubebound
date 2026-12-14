@@ -42,6 +42,26 @@ const securityHeaders = [
   },
 ];
 
+/**
+ * A Production build without the TCGplayer affiliate id fails here, loudly.
+ *
+ * The buy link renders nothing when the id is unset, which is right for dev,
+ * CI and previews, and is also exactly how a misconfigured Production deploy
+ * would lose the feature without a single error. The id is a `NEXT_PUBLIC_`
+ * value inlined at build, so the build is the one place that can notice. See
+ * "Buying a card from the detail box" in docs/card-browser.md.
+ */
+if (
+  process.env.VERCEL_ENV === "production" &&
+  !process.env.NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID?.trim()
+) {
+  throw new Error(
+    "NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID is not set for this Production build, so the " +
+      "TCGplayer buy link would silently disappear. Set it in Vercel's Production " +
+      "environment variables and redeploy.",
+  );
+}
+
 const nextConfig: NextConfig = {
   /**
    * The pack image's wordmark font.

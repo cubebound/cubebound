@@ -6,7 +6,7 @@
   else**, because it keys off `NEXT_PUBLIC_SENTRY_DSN`
   (`src/lib/sentry-options.ts`) and only Vercel sets it — so dev, CI and forks
   never report and need no account. A DSN is public by design and grants
-  nothing: it identifies a project to send *to*, which is the one legitimate
+  nothing: it identifies a project to send *to*, which makes it a legitimate
   exception to the `NEXT_PUBLIC_` rule in the root [CLAUDE.md](../CLAUDE.md). An auth
   token is not, and must never carry that prefix.
   Session replay is off deliberately: replays record the DOM, which here

@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 /** The date the wording below last changed. Update it when the policy does. */
-const LAST_UPDATED = "4 December 2026";
+const LAST_UPDATED = "13 December 2026";
 
 /** Where privacy requests go. Defined once — it appears four times below, and
  *  a policy that lists an address nobody reads is worse than no policy. */
@@ -63,8 +63,9 @@ export default function PrivacyPolicy() {
           everything it stores about you, in plain language.
         </p>
         <p className="mt-3 font-medium text-ink">
-          We do not sell your data, show advertising, or use tracking or
-          advertising cookies.
+          We do not sell your data or use tracking or advertising cookies.
+          The only advertising is a labelled affiliate link to buy a card on
+          TCGplayer, described below.
         </p>
 
         <Section title="What we store">
@@ -186,6 +187,16 @@ export default function PrivacyPolicy() {
               <strong className="font-medium">Riot Games</strong>: card images
               are served directly from Riot&rsquo;s content network, so loading a
               page that shows cards makes a request to their servers.
+            </li>
+            <li>
+              <strong className="font-medium">TCGplayer</strong>: a
+              card&rsquo;s details include a link to buy it on TCGplayer. The
+              link carries our affiliate code, so the site may earn a commission
+              if you buy something. Nothing is sent to TCGplayer unless you
+              click it. If you do, TCGplayer sees that you came from
+              cubebound.gg (our address, never the page you were on), and it
+              and its affiliate network may set their own cookies on their
+              site, under their own privacy policies.
             </li>
           </ul>
           <p>

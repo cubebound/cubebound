@@ -6,12 +6,13 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { BrowseCard } from "@/db/queries/cards";
 import CardArt from "@/components/card-art";
 import { cardPageName, type CardPopularityView } from "@/lib/card-popularity";
+import { tcgplayerBuyUrl } from "@/lib/buy-links";
 import { cardFull, cardThumb } from "@/lib/card-images";
 import { printingTreatment } from "@/lib/card-ids";
 import { domainDot } from "@/lib/domain-columns";
 import { aspectRatio, DOMAIN_COLORS, isLandscape, titleCase, totalPips } from "@/lib/riftbound";
 import { parseRulesText, type RulesSymbol } from "@/lib/rules-text";
-import { cardGrid, link } from "@/lib/ui";
+import { cardGrid, help, link } from "@/lib/ui";
 
 /* Shared between the card browser and the cube editor.
    Card images come straight from the source CDN — we deliberately do not proxy
@@ -245,6 +246,7 @@ export function CardDetail({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const treatment = printingTreatment(card);
+  const buyUrl = tcgplayerBuyUrl(cardPageName(card));
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -425,6 +427,28 @@ export function CardDetail({
                   Cards commonly cubed with {cardPageName(card)}
                 </Link>
               )}
+            </div>
+          )}
+
+          {/* Last, below the caller's controls and the statistics: buying is
+              the least central reason the box is open. Inside the box itself
+              rather than a caller's footer, so every surface that opens a card
+              carries it and check:buy-link has one place to look. */}
+          {buyUrl && (
+            <div className="mt-4 border-t border-line pt-4 text-sm">
+              {/* `sponsored` marks it as paid for search engines. No
+                  `noreferrer`, unlike the Ko-fi links: the network may need
+                  the referring origin to credit the click, and the site-wide
+                  Referrer-Policy already sends only the origin, never a cube's
+                  path. A new tab, because in the editor staged edits live in
+                  this one. See docs/card-browser.md. */}
+              <a href={buyUrl} target="_blank" rel="sponsored noopener" className={link}>
+                Buy on TCGplayer
+              </a>
+              <p className={`${help} mt-1`}>
+                Affiliate link: cubebound.gg may earn a commission if you buy
+                through it, at no extra cost to you.
+              </p>
             </div>
           )}
         </div>

@@ -148,6 +148,20 @@ written here, with its date.
     ahead by `/api/cron/card-popularity` (vercel.json). Merged `2438f02`
     on 13 December 2026; see [discovery.md](discovery.md) and
     [page-speed.md](page-speed.md).
+6q. A "Buy on TCGplayer" affiliate link in every card detail box, added by the
+    owner on 13 December 2026. **Going ahead was the owner's call**, made after
+    being told that Riot's Legal Jibber Jabber policy does not mention
+    affiliate links, that its Riftbound Digital Tools Policy says "You can't
+    monetize your App", and that its Developer API Policy allows a free tier
+    "which may include advertising". The owner also chose the placement,
+    public cube pages and the editor included, knowingly departing from the
+    tips bar in [chrome-and-theme.md](chrome-and-theme.md), and approved a
+    Production build failing without the affiliate id. The link format is
+    provisional until the owner supplies the real one from the Impact
+    dashboard. See "Buying a card from the detail box" in
+    [card-browser.md](card-browser.md). No migration, but
+    **`NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID` must be set in Vercel's Production
+    environment before deploying, or the build fails.**
 
 **Next**
 

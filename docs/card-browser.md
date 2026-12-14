@@ -190,8 +190,9 @@ only how those numbers reach a page.
 
 - **A client component receives a label, never a number.** `CardDetail` takes an
   optional `CardPopularityView` — one formatted string ("In 34% of cubes") and a
-  href — and renders it as a bordered block at the very bottom, **below** the
-  caller's `footer`: in the editor the Section picker and the remove buttons are
+  href — and renders it as a bordered block **below** the caller's `footer`,
+  with only the buy link (see "Buying a card from the detail box") under it:
+  in the editor the Section picker and the remove buttons are
   why the box was opened, and outside it the Add control below is, and the
   statistics are context. Nothing on
   the browser side divides, rounds or decides a threshold, so the
@@ -333,3 +334,55 @@ nothing and sends no request.
   new one: ownership, suspension, the token refusal, the default section and the
   change log all apply unchanged. Every call in the component catches a rejected
   promise, per the root rule.
+
+## Buying a card from the detail box
+
+`CardDetail` ends with "Buy on TCGplayer" and a one-line affiliate disclosure,
+built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`. Where it may appear, and
+that this was the owner's call, is in the tips bullet of
+[chrome-and-theme.md](chrome-and-theme.md); how it works is here.
+
+- **The link is the last block in the box, rendered by `CardDetail` itself and
+  never passed in through a caller's `footer`.** Order is the caller's
+  controls, then the popularity block, then the link: buying is the least
+  central reason anyone opened the box. Living in the component is what puts it
+  on every surface that opens one (the `/cards` box, a card page's pairing
+  rows, a public cube's text and visual views, the editor's cube tabs and
+  `?mode=browse`) and keeps it off everything that does not (hover previews,
+  draft screens, the end screen, home, Explore, profiles). A link moved into
+  one caller's footer would vanish from the others without an error.
+- **No affiliate id means no link and no disclosure, not an untagged link.**
+  The id is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
+  since it sits in every href, and inlined at build, so changing it needs a
+  redeploy. Unset is the intended state for dev, CI and previews. An untagged
+  link would be unpaid promotion that still owed the disclosure. **A Vercel
+  Production build without it fails in `next.config.ts`**, because a missing
+  id makes the feature disappear silently and the build is the one place that
+  can notice.
+- **The URL format is provisional.** TCGplayer's programme runs through Impact,
+  and the real format comes from the owner's Impact dashboard. Until then it is
+  a TCGplayer product search, `?q=` plus a `partner` parameter. Everything
+  format-specific is the constants in `buy-links.ts`, which `check:buy-link`
+  reads rather than restating, so correcting the format is one edit the check
+  follows.
+- **It searches by the card's display name, `cardPageName`, so every printing
+  links to the same search.** No TCGplayer product id exists in our data: the
+  Riot gallery feed carries none, and only the retired Riftcodex promo rows
+  ever had one. Linking to a product would need a checked-in map or a new
+  column, and a column is a migration, which the roadmap parks. If it is ever
+  added, target the printing the box shows, fall back through `base_id`, and
+  never land on a retired promo.
+- **`rel="sponsored noopener"`, deliberately without `noreferrer`, unlike the
+  Ko-fi links.** `sponsored` marks it as paid for search engines. The
+  affiliate network may need the referring origin to credit the click, and
+  the site-wide `Referrer-Policy: strict-origin-when-cross-origin` (see
+  [security.md](security.md)) already sends only the origin, never an unlisted
+  cube's path. It opens in a new tab because in the editor the staged edits
+  live in this one.
+- **The helper takes card text and the id, nothing else**, so no cube, user or
+  page can reach the URL however a caller is placed, and it costs no read:
+  everything comes from the `BrowseCard` the box already holds.
+- **`check:buy-link` renders the real `CardDetail`** with the variable set and
+  unset, because the box sits behind client state and no HTML check against
+  the dev server can see it. It also fails if any file in `src/` other than
+  `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.

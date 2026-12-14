@@ -39,6 +39,8 @@ Audited before the first wide share. What was checked, and what it turned up.
   a `Permissions-Policy`. The referrer one is load-bearing: every page fetches
   card art from Riot's CDN, and an unlisted cube's *URL is the secret*. Chrome
   already truncates to the origin; this stops that being a browser default.
+  The TCGplayer buy link leaves off `noreferrer` on the strength of it; see
+  [card-browser.md](card-browser.md).
 - **`tunnelRoute` was removed** — see the note in `next.config.ts`.
 - **The card browser's filters were uncapped**, so a kilobyte-long `?q=` became
   a kilobyte-long `ILIKE` across 1,288 rows. Now 100 chars, matching the cube
