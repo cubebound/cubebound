@@ -5,8 +5,8 @@ import { SkeletonLine } from "@/components/skeleton";
  * no boundary, clicking through from a card modal leaves the modal on screen,
  * frozen, for the whole server render.
  *
- * Shaped like the page that is coming: a title, the intro line, then a column
- * of pairing rows.
+ * Shaped like the page that is coming: a title, the intro line, the Buy link,
+ * then a column of pairing rows.
  */
 export default function Loading() {
   return (
@@ -14,6 +14,7 @@ export default function Loading() {
       <SkeletonLine className="h-8 w-80" />
       <SkeletonLine className="mt-4 h-4 w-full" />
       <SkeletonLine className="mt-2 h-4 w-2/3" />
+      <SkeletonLine className="mt-3 h-4 w-32" />
       <ul className="mt-8 divide-y divide-line rounded-lg border border-line">
         {Array.from({ length: 10 }, (_, i) => (
           <li key={i} className="flex items-center gap-3 px-4 py-3">

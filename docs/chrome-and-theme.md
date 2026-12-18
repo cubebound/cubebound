@@ -185,9 +185,13 @@ sign-in methods, and nothing else yet; see [auth.md](auth.md).
   **The "Buy on TCGplayer" affiliate link knowingly does not**: the owner
   decided on 13 December 2026 that it sits in the card detail box on every
   surface that has one, public cube pages and the editor included. It is a
-  different kind of ask: it is about the card the visitor chose to open, one
-  click deep rather than on the page, and it sits in the site's own box
-  rather than in the cube owner's content. How it works is in
+  different kind of ask: it is about the card the visitor chose to open, and
+  it sits in the site's own box rather than in the cube owner's content. It
+  was first kept one click deep, never on a page itself; **on 17 December 2026
+  the owner decided it also goes on each card's own page**, in the header,
+  because that page is about that one card and is the site's own page, not a
+  cube owner's content, so the reasons that keep tips off a cube page do not
+  apply. It still appears on no other page directly. How it works is in
   [card-browser.md](card-browser.md).
 - `not-found.tsx` covers unknown URLs *and* every `notFound()` call, so a
   private cube and a cube that never existed look identical — the 404 must not

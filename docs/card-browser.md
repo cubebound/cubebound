@@ -208,7 +208,8 @@ only how those numbers reach a page.
   description of one or two people's cubes has no link to reach it. The
   destination is `cardPagePath`, and that page exists: a table, ranked by
   pairing strength, of the cards showing up alongside this one more often than they do in cubes
-  overall, under a line saying how often the card itself is cubed and above a
+  overall, under a line saying how often the card itself is cubed and the
+  card's Buy link (see "Buying a card from the detail box"), and above a
   one-line footnote giving the denominator: every cube with at least
   `STATS_MIN_CARDS` cards. That private cubes are counted and nobody is named is
   `/privacy`'s to say, not repeated on every card page. The floor is the same one the link checks, applied again in the route;
@@ -337,9 +338,11 @@ nothing and sends no request.
 
 ## Buying a card from the detail box
 
-`CardDetail` ends with a "Buy on TCGplayer" link, built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`. Where it may appear, and
-that this was the owner's call, is in the tips bullet of
-[chrome-and-theme.md](chrome-and-theme.md); how it works is here.
+`CardDetail` ends with a "Buy on TCGplayer" link, built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`, and a card's own page
+carries the same link in its header. Both render `BuyOnTcgplayer` from
+`card-visuals.tsx`. Where it may appear, and that this was the owner's call, is
+in the tips bullet of [chrome-and-theme.md](chrome-and-theme.md); how it works
+is here. The heading keeps its name because code comments cite it.
 
 - **The link is the last block in the box, rendered by `CardDetail` itself and
   never passed in through a caller's `footer`.** Order is the caller's
@@ -350,6 +353,19 @@ that this was the owner's call, is in the tips bullet of
   `?mode=browse`) and keeps it off everything that does not (hover previews,
   draft screens, the end screen, home, Explore, profiles). A link moved into
   one caller's footer would vanish from the others without an error.
+- **A card's own page renders `BuyOnTcgplayer` in its `<header>`, under the
+  intro line, by the owner's decision on 17 December 2026.** It is the same
+  component the box renders, not a second anchor, so the code, URL and `rel`
+  rules below cannot diverge between the two. Its product id is the
+  representative printing's, the one the `/cards` box links, so both land on
+  the same product. That printing comes from the page's existing
+  `getRepresentativeCards` call, with the page's own key prepended and split
+  back off before anything else sees the list, so the link costs no read. The
+  one difference: a page with no pairing rows used to skip that call, and now
+  reads the pool, which is memoised and shared (see
+  [page-speed.md](page-speed.md)). Unlike the box, **this link is
+  server-rendered**, so it is in the HTML a crawler sees; what that means for
+  search is [share-previews-and-seo.md](share-previews-and-seo.md)'s.
 - **The box shows no affiliate disclosure beside the link, by the owner's
   decision on 17 December 2026.** It shipped with a line under the link
   ("Affiliate link: cubebound.gg may earn a commission..."), which the owner
@@ -360,7 +376,7 @@ that this was the owner's call, is in the tips bullet of
   the link, so the realistic risk is removal from the programme and withheld
   commissions. A small inline "Affiliate link" tag and "(affiliate)" in the
   link text were both offered and declined. `/privacy` still describes the
-  link and TCGplayer. Do not restore a disclosure, or remove the `/privacy`
+  link and TCGplayer. The card page's link carries none either. Do not restore a disclosure, or remove the `/privacy`
   description, without the owner asking.
 - **No affiliate code means no link, not an untagged link.**
   The code is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
@@ -388,7 +404,7 @@ that this was the owner's call, is in the tips bullet of
   Cobra's, by the owner's decision on 17 December 2026.** The id is
   `cards.tcgplayer_product_id`, which rides in `browseColumns` so the link
   costs no read. So it is the exact printing in a cube, and the representative
-  printing on `/cards` and in a card page's pairing rows; an alt-art printing
+  printing on `/cards`, in a card page's pairing rows and in its header; an alt-art printing
   links to its own product. The sync writes the column, choosing the printing's
   own product or else its `base_id` printing's, never a retired promo's (see
   "TCGplayer product ids" in [card-data.md](card-data.md)). The Riot gallery
@@ -409,9 +425,13 @@ that this was the owner's call, is in the tips bullet of
   else**, so no cube, user or page can reach the URL however a caller is
   placed (the product id belongs to the printing, not the page), and it costs no read:
   everything comes from the `BrowseCard` the box already holds.
-- **`check:buy-link` renders the real `CardDetail`** with the variable set and
-  unset, because the box sits behind client state and no HTML check against
-  the dev server can see it. On both the helper's URL and the rendered href it
+- **`check:buy-link` renders the real `CardDetail` and `BuyOnTcgplayer`** with
+  the variable set and unset, because the box sits behind client state and no
+  HTML check against the dev server can see it, and the card page needs a
+  database while dev has no affiliate code, so its served HTML has no link to
+  find. For the page it instead reads `page.tsx`, comments stripped, and fails
+  unless `<BuyOnTcgplayer` sits inside its `<header>`; the product id passed is
+  left to review. On both the helper's URL and every rendered href it
   asserts the tracking host, the code as the only path segment, `u` as the only
   parameter, and a destination that is the product page for a valid id, or the
   Riftbound search with only `q`, equal to `cardPageName`, for a null or invalid

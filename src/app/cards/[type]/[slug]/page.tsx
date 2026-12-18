@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BuyOnTcgplayer } from "@/components/card-visuals";
 import { getRepresentativeCards } from "@/db/queries/cards";
 import { collapseIdentityKey } from "@/lib/card-ids";
 import {
@@ -78,7 +79,12 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
   // The twenty-five rows actually rendered, as full cards: each opens the
   // detail box, which needs everything the browser's does. From the shared
   // card pool, not a query: this page is rendered thousands of times a day.
-  const paired = await getRepresentativeCards(rows.map((row) => row.key));
+  // The page's own card rides in the same call, for the Buy link's product id,
+  // so it costs no second read; it is split off again before anything else
+  // sees the list.
+  const fetched = await getRepresentativeCards([key, ...rows.map((row) => row.key)]);
+  const subject = fetched.find((entry) => collapseIdentityKey(entry) === key);
+  const paired = fetched.filter((entry) => collapseIdentityKey(entry) !== key);
   const byKey = new Map(paired.map((entry) => [collapseIdentityKey(entry), entry]));
   // A key with no printing behind it would mean the snapshot and the card pool
   // disagree, which `check:printings` exists to prevent. Dropping the row is
@@ -108,6 +114,11 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
         <p className="mt-3 text-sm text-muted">
           {name} is in {share} of cubes. These cards show up alongside it more
           often than they do in cubes overall, strongest pairing first.
+        </p>
+        {/* The representative printing, as the /cards box links it, so both
+            land on the same product; a search if the sync has no id for it. */}
+        <p className="mt-3 text-sm">
+          <BuyOnTcgplayer productId={subject?.tcgplayerProductId ?? null} name={name} />
         </p>
       </header>
 

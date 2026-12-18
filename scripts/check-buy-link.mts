@@ -1,8 +1,10 @@
 /**
- * Renders the real card detail box and fails if its "Buy on TCGplayer" link is
+ * Renders the real card detail box, and the `BuyOnTcgplayer` link it shares
+ * with the card page's header, and fails if the "Buy on TCGplayer" link is
  * missing, has lost the affiliate code, or goes anywhere but the card's
- * product page (or, with no product id, a Riftbound search). Also pins the
- * tcgcsv matcher the card sync uses to find those product ids.
+ * product page (or, with no product id, a Riftbound search). Checks the card
+ * page renders that component in its header, and pins the tcgcsv matcher the
+ * card sync uses to find those product ids.
  *
  *   npm run check:buy-link
  *
@@ -18,7 +20,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import type { BrowseCard } from "../src/db/queries/cards";
-import { CardDetail } from "../src/components/card-visuals";
+import { BuyOnTcgplayer, CardDetail } from "../src/components/card-visuals";
 import {
   TCGPLAYER_AFFILIATE_HOST,
   TCGPLAYER_DESTINATION_PARAM,
@@ -141,31 +143,54 @@ const name = cardPageName(card);
   }
 }
 
-// ---- the real component, with the code set -------------------------------
+// ---- the real components, with the code set ------------------------------
+/** The one rendered anchor, held to everything the helper's link is. */
+function checkAnchor(html: string, expected: { productId: number } | { search: string }, where: string) {
+  const anchor = /<a[^>]*href="([^"]*tcgplayer[^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
+  expect(anchor !== null, `${where} renders no TCGplayer link with the affiliate code set`);
+  if (!anchor) return;
+  for (const p of linkProblems(decode(anchor[1]), expected)) expect(false, `${where}: ${p}`);
+  expect(/Buy on TCGplayer/.test(anchor[2]), `${where}: the link reads "${anchor[2]}", not "Buy on TCGplayer"`);
+  expect(/target="_blank"/.test(anchor[0]), `${where}: the link must open in a new tab (editor work lives in this one)`);
+  const rel = (/rel="([^"]*)"/.exec(anchor[0])?.[1] ?? "").split(/\s+/);
+  for (const token of ["sponsored", "noopener", "noreferrer"]) {
+    expect(rel.includes(token), `${where}: the link's rel must include ${token}, got "${rel.join(" ")}"`);
+  }
+}
+const renderLink = (productId: number | null) =>
+  renderToStaticMarkup(createElement(BuyOnTcgplayer, { productId, name }));
 {
   process.env[ENV] = AFFILIATE_ID;
-  for (const [shown, expected] of [
-    [card, { productId: PRODUCT_ID }],
-    [unlisted, { search: name }],
-  ] as const) {
-    const html = render(shown);
-    const anchor = /<a[^>]*href="([^"]*tcgplayer[^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
-    expect(anchor !== null, "CardDetail renders no TCGplayer link with the affiliate code set");
-    if (!anchor) continue;
-    for (const p of linkProblems(decode(anchor[1]), expected)) expect(false, `CardDetail: ${p}`);
-    expect(/Buy on TCGplayer/.test(anchor[2]), `the link reads "${anchor[2]}", not "Buy on TCGplayer"`);
-    expect(/target="_blank"/.test(anchor[0]), "the link must open in a new tab (editor work lives in this one)");
-    const rel = (/rel="([^"]*)"/.exec(anchor[0])?.[1] ?? "").split(/\s+/);
-    for (const token of ["sponsored", "noopener", "noreferrer"]) {
-      expect(rel.includes(token), `the link's rel must include ${token}, got "${rel.join(" ")}"`);
-    }
-  }
+  checkAnchor(render(card), { productId: PRODUCT_ID }, "CardDetail");
+  checkAnchor(render(unlisted), { search: name }, "CardDetail");
+  checkAnchor(renderLink(PRODUCT_ID), { productId: PRODUCT_ID }, "BuyOnTcgplayer");
+  checkAnchor(renderLink(null), { search: name }, "BuyOnTcgplayer");
 }
 
 // ---- and with it unset ---------------------------------------------------
 {
   delete process.env[ENV];
   expect(!/tcgplayer/i.test(render(card)), "with no affiliate code, CardDetail must render no TCGplayer link");
+  expect(renderLink(PRODUCT_ID) === "", "with no affiliate code, BuyOnTcgplayer must render nothing");
+}
+
+// ---- the card page renders it --------------------------------------------
+// A static read, because the page needs the database to render and this check
+// runs in CI without one; dev has no affiliate code either, so its served HTML
+// has no link to find. This proves the page puts the shared component in its
+// header, which carries every guarantee above; the product id it passes is
+// the page's own code and review's.
+{
+  const page = "src/app/cards/[type]/[slug]/page.tsx";
+  const source = readFileSync(page, "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+    .replace(/\/\/.*$/gm, "");
+  const header = /<header>([\s\S]*?)<\/header>/.exec(source)?.[1] ?? "";
+  expect(
+    /<BuyOnTcgplayer\b/.test(header),
+    `${page} must render <BuyOnTcgplayer> in its <header>: the card page's Buy link (see docs/card-browser.md)`,
+  );
 }
 
 // ---- matching tcgcsv products to our printings ---------------------------

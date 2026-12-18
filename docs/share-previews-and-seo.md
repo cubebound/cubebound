@@ -105,7 +105,10 @@
   the site-wide card: there is no cover art and nothing cube-specific to draw,
   and a per-card render would cost a DB read and a card-art fetch for every card
   page a chat client re-scraped, where every card page shares the one cached
-  site-wide render.
+  site-wide render. **Its header carries a server-rendered "Buy on TCGplayer"
+  link**, the first affiliate link a crawler meets in SSR HTML (the detail
+  box's never renders on the server), and `rel="sponsored"` is what keeps it
+  from passing ranking signal; it must not lose that token.
 - **Page titles carry the words people search, not just the brand.** The
   homepage default was `cubebound.gg`, which ranked for nothing because nobody
   searches a brand they have not heard of; it is now
