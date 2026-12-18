@@ -156,7 +156,7 @@ recompute. The matching is `scripts/lib/tcgplayer-products.ts`, pure so
   set it lists with no products counts as a failure, so ids are never written
   from a partial catalog.
 - **tcgcsv blocks a request without a `Name/X.Y.Z` User-Agent** (we send
-  `RiftboundCubeSync/1.0`), asks for 100ms between requests, and updates once a
+  `Cubebound/1.0.0`), asks for 100ms between requests, and updates once a
   day. A sync makes a handful of requests. **Never call it at render time or
   from CI**: the data lives in our table.
 - **The ids are synced per environment like the rest of the card data**, so a
