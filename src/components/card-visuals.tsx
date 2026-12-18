@@ -367,11 +367,9 @@ export function CardDetail({
                 <span className="text-subtle">—</span>
               )}
             </Stat>
-            {card.energyCost !== null && (
-              <Stat label="Energy">
-                <EnergyChip energy={card.energyCost} />
-              </Stat>
-            )}
+            {/* Plain, like Might: the row's label already says what the
+                number is. The chip stays on tiles, where nothing else does. */}
+            {card.energyCost !== null && <Stat label="Energy">{card.energyCost}</Stat>}
             {card.powerCost && (
               <Stat label="Power">
                 <PowerPips powerCost={card.powerCost} />
