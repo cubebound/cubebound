@@ -175,18 +175,20 @@ written here, with its date.
     Product ids reach production only through `sync-cards`; until a card has
     one its link falls back to a TCGplayer search. Why the order matters is
     in [database.md](database.md).
-6r. The "Buy on TCGplayer" link on each card's own page, `/cards/{type}/{slug}`,
+6r. ✅ The "Buy on TCGplayer" link on each card's own page, `/cards/{type}/{slug}`,
     a follow-up to 6q, approved by the owner on 17 December 2026. It sits in
     the page's header and opens the representative printing's product, as the
-    `/cards` box does. No migration. Why the page may carry it is in
+    `/cards` box does. Merged `8d98b33` on 18 December 2026, no migration.
+    Why the page may carry it is in
     [chrome-and-theme.md](chrome-and-theme.md); how it works is "Buying a
     card from the detail box" in [card-browser.md](card-browser.md).
-6s. "Buy this cube on TCGplayer", a follow-up to 6r, designed by the owner
+6s. ✅ "Buy this cube on TCGplayer", a follow-up to 6r, designed by the owner
     from mockups on 18 December 2026: a Buy button in a cube's header, on the
     public page and the editor, whose menu sends the main deck or the whole cube to
     TCGplayer's Mass Entry as a form POST, and on a narrow public page the
     action row as one row of icon tiles. The owner also approved the Buy
-    tile's accent outline. No migration. See "Buying a whole cube" in
+    tile's accent outline. Merged `9f6bc51` on 18 December 2026, no
+    migration. See "Buying a whole cube" in
     [card-browser.md](card-browser.md), the tiles in
     [cube-access.md](cube-access.md), and the accent exception in
     [chrome-and-theme.md](chrome-and-theme.md).
