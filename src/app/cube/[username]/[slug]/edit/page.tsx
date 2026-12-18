@@ -23,7 +23,7 @@ import { RememberCube } from "@/components/add-to-cube";
 import { popularityForCards } from "@/lib/card-popularity";
 import { loadCardPopularityIfAvailable, loadCube, loadViewer } from "@/lib/cube-request";
 import { cardFiltersFromParams, type SearchParams } from "@/lib/card-search-params";
-import { canEditCube } from "@/lib/cube-access";
+import { canEditCube, canUseCube } from "@/lib/cube-access";
 import { CubeModerationPanel } from "@/components/moderation-panel";
 import {
   CUBE_LIST_SECTIONS,
@@ -34,10 +34,11 @@ import { CUBE_VIEW_COOKIE, resolveCubeView } from "@/lib/cube-view";
 import { CARDS_PER_ROW_COOKIE, resolveCardsPerRow } from "@/lib/cards-per-row";
 import { CubeTabPanel, CubeTabProvider, CubeTabRow } from "@/components/cube-tab-switch";
 import { CARD_TABS } from "@/lib/cube-tabs";
-import { countCopies } from "@/lib/cube-cards";
+import { buyListEntries, countCopies } from "@/lib/cube-cards";
 import { resolveSiteUrl } from "@/lib/site-url";
 
 import CloneButton from "@/components/clone-cube";
+import BuyCube from "../buy-cube";
 import ShareButton from "../share-button";
 import AddCards from "./add-cards";
 import CubeContents from "./cube-contents";
@@ -121,6 +122,12 @@ export default async function EditCubePage({
   // The maybeboard is a shortlist, not part of the cube, so it neither shows
   // in the cube list nor counts toward the size.
   const contents = allContents.filter((card) => card.section !== "maybeboard");
+  // "Buy this cube", from the rows already read. Gated like an export: the
+  // owner of a hidden cube may edit it but not send its list elsewhere.
+  const buyEntries =
+    process.env.NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID && canUseCube(cube, current?.profile?.id)
+      ? buyListEntries(allContents)
+      : [];
   const maybeboard = allContents.filter((card) => card.section === "maybeboard");
   const totalCopies = countCopies(contents);
   const { followers } = follows;
@@ -217,6 +224,9 @@ export default async function EditCubePage({
               visibility={cube.visibility}
               settingsHref={`${publicPath}/settings`}
             />
+            {/* Worded here, never tiles: the editor's row has its own controls
+                and wraps as it always has. */}
+            {buyEntries.length > 0 && <BuyCube entries={buyEntries} />}
             <Link
               /* Same as the public page: Draft sets one up. */
               href={`${publicPath}/draft?new=1`}

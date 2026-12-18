@@ -11,7 +11,10 @@ import type { NextConfig } from "next";
  * `script-src` policy needs per-request nonces threaded through the app, which
  * is a real change and easy to get subtly wrong. `frame-ancestors` is the part
  * that actually protects someone, and it needs no nonce — so it ships now and
- * the rest is a deliberate later job.
+ * the rest is a deliberate later job. When it is done, `form-action` must
+ * allow https://store.tcgplayer.com: the cube's Buy button is a real form
+ * POST to TCGplayer's Mass Entry (src/app/cube/[username]/[slug]/buy-cube.tsx),
+ * and a `form-action 'self'` would break it without an error on our side.
  *
  * `Strict-Transport-Security` is deliberately absent: Vercel sets it on custom
  * domains itself, and a wrong `max-age` here is the one header that can make a

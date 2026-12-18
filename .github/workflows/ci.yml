@@ -72,10 +72,11 @@ jobs:
       - name: Check primer safety
         run: npm run check:primer-safety
 
-      # Renders the real card detail box and the card page's Buy link, and
-      # fails if the TCGplayer link is missing, untagged or malformed. Every
-      # one of those fails silently in production, and the box is never
-      # server-rendered, so nothing else sees it. Pure, like the primer check.
+      # Renders the real card detail box, the card page's Buy link and the
+      # cube's Buy form, and fails if the TCGplayer link or form is missing,
+      # untagged or malformed. Every one of those fails silently in
+      # production, and the box is never server-rendered, so nothing else sees
+      # it. Pure, like the primer check.
       - name: Check buy link
         run: npm run check:buy-link
 

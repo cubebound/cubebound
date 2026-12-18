@@ -117,6 +117,20 @@
   were hand-written `py-1.5` strings that came out 34px against Share's 36, so
   the row was already a little ragged before Clone arrived and made it obvious.
   Measured over CDP: Share, Draft, Clone and Settings are 36px each.
+- **On a narrow public page the action row becomes one row of tiles, never a
+  second row of buttons.** Below 26rem of header, which leaves room for a
+  four-digit follower count, Follow, Share, Buy, Draft and Clone turn into
+  equal-width tiles with an icon over the word, by the owner's choice from
+  mockups on 18 December 2026; wider, they are the usual worded buttons. It is
+  a Tailwind container query on the header (`@container/actions`, the classes
+  in `actionTile` in `src/lib/ui.ts`) rather than JS measuring, so nothing
+  jumps after hydration. Each control stays one element in both layouts, so
+  the labels `check:public-cube` reads stay single, and a status or error line
+  is lifted out from under its tile so the row holds. FollowButton, ShareButton
+  and CloneButton opt in with a `tile` prop, and only a header carrying
+  `actionTile.container` switches: **the editor does not use tiles**, since its
+  row has its own controls and wraps as it always has. The icons are
+  `src/components/action-icons.tsx`.
 - **Share** sits on both the public page and
   the editor header — the owner works in the editor, so that is where they
   reach for a link. It copies the absolute cube URL, built server-side with

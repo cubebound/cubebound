@@ -32,6 +32,18 @@ Audited before the first wide share. What was checked, and what it turned up.
   before they get that far; see [auth.md](auth.md).
 - **No `dangerouslySetInnerHTML` anywhere**, and the only rendered email
   address is your own on `/welcome`.
+- **The cube's Buy button sends another company a card list and nothing that
+  identifies the cube.** It is a form POST to TCGplayer (see "Buying a whole
+  cube" in [card-browser.md](card-browser.md)), and an unlisted cube's *URL is
+  the secret*, so two things hold it shut. `tcgplayerMassEntryForm` emits
+  exactly two fields, the card names and counts and our affiliate link, and
+  takes nothing a caller could put a cube's name, slug or owner into; and the
+  form carries `rel="noopener noreferrer"`, so the browser sends no `Referer`
+  naming the page it was posted from. `check:buy-link` fails if either
+  changes. **A future CSP must allow `https://store.tcgplayer.com` in
+  `form-action`**: a `form-action 'self'` would break the button with no error
+  on our side, which is noted where the CSP will be written, in
+  `next.config.ts`.
 
 **Fixed in this pass:**
 - **Response headers were entirely absent.** `next.config.ts` now sets

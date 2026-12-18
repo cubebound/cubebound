@@ -153,6 +153,30 @@ export const badge = {
   warn: `${badgeBase} bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200`,
 } as const;
 
+/* ── Cube action row as phone tiles ───────────────────────────────────────
+   A cube page's header actions (Follow, Share, Buy, Draft, Clone) become five
+   equal icon tiles, each with its word underneath, wherever the worded row
+   would wrap: below 26rem of header, which leaves room for a four-digit
+   follower count. A container query on the header rather than JS measuring,
+   so nothing jumps after hydration, and one element per control in both
+   layouts so the labels `check:public-cube` reads stay single. Every class is
+   a source literal for Tailwind's scanner. Only a header carrying
+   `actionTile.container` switches; elsewhere (the editor, Explore) the same
+   controls keep their words. Buy's accent outline in tile form is the owner's
+   approved design (18 December 2026), the one place the accent decorates. */
+export const actionTile = {
+  container: "@container/actions",
+  row: "@max-[26rem]/actions:ml-0 @max-[26rem]/actions:w-full @max-[26rem]/actions:flex-nowrap @max-[26rem]/actions:gap-1.5",
+  item: "@max-[26rem]/actions:min-w-0 @max-[26rem]/actions:flex-1",
+  button:
+    "@max-[26rem]/actions:h-14 @max-[26rem]/actions:w-full @max-[26rem]/actions:flex-col @max-[26rem]/actions:gap-1 @max-[26rem]/actions:px-1 @max-[26rem]/actions:text-xs",
+  icon: "hidden size-5 shrink-0 @max-[26rem]/actions:block",
+  buy: "@max-[26rem]/actions:border-accent @max-[26rem]/actions:text-accent",
+  /** A control's status or error line, lifted out from under the row so the
+   *  five tiles stay one row. */
+  note: "@max-[26rem]/actions:absolute @max-[26rem]/actions:left-0 @max-[26rem]/actions:top-full @max-[26rem]/actions:z-10 @max-[26rem]/actions:mt-1 @max-[26rem]/actions:whitespace-nowrap",
+} as const;
+
 /* ── Menus ────────────────────────────────────────────────────────────── */
 
 export const menu =

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { btn } from "@/lib/ui";
+import { ShareIcon } from "@/components/action-icons";
+import { actionTile, btn } from "@/lib/ui";
 
 /**
  * Copies the cube's public URL.
@@ -22,11 +23,14 @@ export default function ShareButton({
   url,
   visibility,
   settingsHref,
+  tile = false,
 }: {
   url: string;
   visibility: "public" | "unlisted" | "private";
   /** Owner-only; omitted for visitors, who can't change visibility. */
   settingsHref?: string;
+  /** In a cube header that turns into phone tiles (`actionTile` in ui.ts). */
+  tile?: boolean;
 }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
@@ -42,19 +46,24 @@ export default function ShareButton({
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div className={`relative flex items-center gap-2 ${tile ? actionTile.item : ""}`}>
       <button
         type="button"
         onClick={copy}
         title={`Copy this cube's link (${visibility})`}
-        className={btn.secondarySm}
+        className={`${btn.secondarySm} ${tile ? actionTile.button : ""}`}
       >
+        {tile && <ShareIcon />}
         {state === "copied" ? "Link copied" : "Share"}
       </button>
 
       {/* Assertive: the caveat matters more than the confirmation, and a
           visitor acting on a dead link is the thing to interrupt for. */}
-      <span role="status" aria-live="polite" className="text-xs text-muted">
+      <span
+        role="status"
+        aria-live="polite"
+        className={`text-xs text-muted ${tile ? actionTile.note : ""}`}
+      >
         {state === "copied" && visibility === "unlisted" && "Unlisted: anyone with the link can view."}
         {state === "copied" && visibility === "private" && (
           <>
@@ -74,7 +83,7 @@ export default function ShareButton({
           value={url}
           aria-label="Cube link"
           onFocus={(event) => event.currentTarget.select()}
-          className="h-9 w-64 rounded-md border border-line bg-sunken px-2 text-xs"
+          className={`h-9 w-64 rounded-md border border-line bg-sunken px-2 text-xs ${tile ? actionTile.note : ""}`}
         />
       )}
     </div>
