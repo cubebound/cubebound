@@ -244,12 +244,22 @@ try {
   // moment the design tokens landed, while the guarantee it protects did not
   // change at all — so ask the question of whatever "filled" currently means,
   // and this can never drift from the styling again.
+  //
+  // Read off the Clone control's own opening tag (a link, see clone-cube.tsx),
+  // not a window of characters before the label: the phone tile classes and
+  // icon (6s) grew the markup between the two past the old 900-character
+  // window.
   const filled = btn.primarySm;
   const clonePosition = visitorHtml.indexOf(">Clone<");
   expect(clonePosition !== -1, "a visitor should see Clone");
+  const classBefore = (html: string, position: number) => {
+    const tag = [...html.slice(0, position).matchAll(/<(?:a|button)\b[^>]*>/g)].at(-1)?.[0] ?? "";
+    return /class="([^"]*)"/.exec(tag)?.[1] ?? "";
+  };
+  const cloneClass = classBefore(visitorHtml, clonePosition);
   expect(
-    visitorHtml.slice(Math.max(0, clonePosition - 900), clonePosition).includes(filled),
-    "Clone should be the prominent button for a visitor",
+    cloneClass.includes(filled),
+    `Clone should be the prominent button for a visitor, got class "${cloneClass}"`,
   );
 
   // The analytics tab is computed, not stored, so a broken panel renders as a
@@ -274,9 +284,10 @@ try {
   // here. Quiet rather than filled: on your own cube it is not the main action.
   const editorClone = editorHtml.indexOf(">Clone<");
   expect(editorClone !== -1, "the editor should offer Clone");
+  const editorCloneClass = classBefore(editorHtml, editorClone);
   expect(
-    !editorHtml.slice(Math.max(0, editorClone - 900), editorClone).includes(filled),
-    "Clone should be the quiet button on your own cube",
+    editorCloneClass.includes(btn.secondarySm) && !editorCloneClass.includes(filled),
+    `Clone should be the quiet button on your own cube, got class "${editorCloneClass}"`,
   );
   expect(
     editorHtml.includes(`${APP}${publicPath}`),
