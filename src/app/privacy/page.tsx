@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 /** The date the wording below last changed. Update it when the policy does. */
-const LAST_UPDATED = "13 December 2026";
+const LAST_UPDATED = "17 December 2026";
 
 /** Where privacy requests go. Defined once — it appears four times below, and
  *  a policy that lists an address nobody reads is worse than no policy. */
@@ -193,10 +193,11 @@ export default function PrivacyPolicy() {
               card&rsquo;s details include a link to buy it on TCGplayer. The
               link carries our affiliate code, so the site may earn a commission
               if you buy something. Nothing is sent to TCGplayer unless you
-              click it. If you do, TCGplayer sees that you came from
-              cubebound.gg (our address, never the page you were on), and it
-              and its affiliate network may set their own cookies on their
-              site, under their own privacy policies.
+              click it. If you do, the link&rsquo;s affiliate code tells
+              TCGplayer that the visit came from cubebound.gg. It says nothing
+              about which page or cube you were looking at. TCGplayer and its
+              affiliate network may set their own cookies on their site, under
+              their own privacy policies.
             </li>
           </ul>
           <p>

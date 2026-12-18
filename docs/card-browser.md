@@ -351,20 +351,28 @@ that this was the owner's call, is in the tips bullet of
   `?mode=browse`) and keeps it off everything that does not (hover previews,
   draft screens, the end screen, home, Explore, profiles). A link moved into
   one caller's footer would vanish from the others without an error.
-- **No affiliate id means no link and no disclosure, not an untagged link.**
-  The id is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
+- **No affiliate code means no link and no disclosure, not an untagged link.**
+  The code is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
   since it sits in every href, and inlined at build, so changing it needs a
   redeploy. Unset is the intended state for dev, CI and previews. An untagged
   link would be unpaid promotion that still owed the disclosure. **A Vercel
   Production build without it fails in `next.config.ts`**, because a missing
-  id makes the feature disappear silently and the build is the one place that
+  code makes the feature disappear silently and the build is the one place that
   can notice.
-- **The URL format is provisional.** TCGplayer's programme runs through Impact,
-  and the real format comes from the owner's Impact dashboard. Until then it is
-  a TCGplayer product search, `?q=` plus a `partner` parameter. Everything
-  format-specific is the constants in `buy-links.ts`, which `check:buy-link`
-  reads rather than restating, so correcting the format is one edit the check
-  follows.
+- **The link is an Impact tracking link that deep-links to a TCGplayer
+  search.** TCGplayer's programme runs through Impact, whose "Create a link"
+  gives a short link `https://partner.tcgplayer.com/<code>`; the variable holds
+  that code, the part after the slash. The helper builds
+  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer search URL>`, and
+  Impact records the click and redirects to the `u` destination with
+  `irclickid`, `irpid` and `utm_*` appended, as verified by following the
+  redirect on 17 December 2026. **Do not link to a landed URL carrying an
+  `irclickid` instead**: that id is minted per click, so a pasted one credits
+  every visitor to a single stale click. A code that is not letters and digits
+  is treated as unset, so the variable can never rewrite the path or add a
+  parameter. Everything format-specific is the constants in `buy-links.ts`,
+  which `check:buy-link` reads rather than restating, so a format change is one
+  edit the check follows.
 - **It searches by the card's display name, `cardPageName`, so every printing
   links to the same search.** No TCGplayer product id exists in our data: the
   Riot gallery feed carries none, and only the retired Riftcodex promo rows
@@ -372,17 +380,18 @@ that this was the owner's call, is in the tips bullet of
   column, and a column is a migration, which the roadmap parks. If it is ever
   added, target the printing the box shows, fall back through `base_id`, and
   never land on a retired promo.
-- **`rel="sponsored noopener"`, deliberately without `noreferrer`, unlike the
-  Ko-fi links.** `sponsored` marks it as paid for search engines. The
-  affiliate network may need the referring origin to credit the click, and
-  the site-wide `Referrer-Policy: strict-origin-when-cross-origin` (see
-  [security.md](security.md)) already sends only the origin, never an unlisted
-  cube's path. It opens in a new tab because in the editor the staged edits
-  live in this one.
-- **The helper takes card text and the id, nothing else**, so no cube, user or
+- **`rel="sponsored noopener noreferrer"`, matching the Ko-fi links.**
+  `sponsored` marks it as paid for search engines. Impact credits the click in
+  its own redirect, not from the referrer, so nothing needs the referring
+  origin and the link sends none. It opens in a new tab because in the editor
+  the staged edits live in this one.
+- **The helper takes card text and the code, nothing else**, so no cube, user or
   page can reach the URL however a caller is placed, and it costs no read:
   everything comes from the `BrowseCard` the box already holds.
 - **`check:buy-link` renders the real `CardDetail`** with the variable set and
   unset, because the box sits behind client state and no HTML check against
-  the dev server can see it. It also fails if any file in `src/` other than
+  the dev server can see it. On both the helper's URL and the rendered href it
+  asserts the tracking host, the code as the only path segment, `u` as the only
+  parameter, and a destination that is TCGplayer search with only `q`, equal to
+  `cardPageName`. A malformed code must yield no link. It also fails if any file in `src/` other than
   `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.

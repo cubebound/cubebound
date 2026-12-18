@@ -140,7 +140,7 @@
   `LAST_UPDATED` with it — the read is [discovery.md](discovery.md)'s.
   **The same holds for the TCGplayer buy link**: the headline names it as the
   site's only advertising, and "Who else is involved" lists TCGplayer, what
-  it sees on a click (our origin, never the page) and that it and its network
+  it learns on a click (that the visit came from us, through the affiliate code, and nothing about the page) and that it and its network
   may set their own cookies. A change to `src/lib/buy-links.ts` that alters
   what a click sends, or adds a placement or a party, moves both and
   `LAST_UPDATED` in the same commit.

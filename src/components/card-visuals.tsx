@@ -436,13 +436,17 @@ export function CardDetail({
               carries it and check:buy-link has one place to look. */}
           {buyUrl && (
             <div className="mt-4 border-t border-line pt-4 text-sm">
-              {/* `sponsored` marks it as paid for search engines. No
-                  `noreferrer`, unlike the Ko-fi links: the network may need
-                  the referring origin to credit the click, and the site-wide
-                  Referrer-Policy already sends only the origin, never a cube's
-                  path. A new tab, because in the editor staged edits live in
-                  this one. See docs/card-browser.md. */}
-              <a href={buyUrl} target="_blank" rel="sponsored noopener" className={link}>
+              {/* `sponsored` marks it as paid for search engines, and
+                  `noreferrer` matches the Ko-fi links: the affiliate network
+                  credits the click in its own redirect, not from the referrer.
+                  A new tab, because in the editor staged edits live in this
+                  one. See docs/card-browser.md. */}
+              <a
+                href={buyUrl}
+                target="_blank"
+                rel="sponsored noopener noreferrer"
+                className={link}
+              >
                 Buy on TCGplayer
               </a>
               <p className={`${help} mt-1`}>
