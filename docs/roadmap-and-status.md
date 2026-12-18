@@ -181,6 +181,15 @@ written here, with its date.
     `/cards` box does. No migration. Why the page may carry it is in
     [chrome-and-theme.md](chrome-and-theme.md); how it works is "Buying a
     card from the detail box" in [card-browser.md](card-browser.md).
+6s. "Buy this cube on TCGplayer", a follow-up to 6r, designed by the owner
+    from mockups on 18 December 2026: a Buy button in a cube's header, on the
+    public page and the editor, whose menu sends the main deck or the whole cube to
+    TCGplayer's Mass Entry as a form POST, and on a narrow public page the
+    action row as one row of icon tiles. The owner also approved the Buy
+    tile's accent outline. No migration. See "Buying a whole cube" in
+    [card-browser.md](card-browser.md), the tiles in
+    [cube-access.md](cube-access.md), and the accent exception in
+    [chrome-and-theme.md](chrome-and-theme.md).
 
 **Next**
 

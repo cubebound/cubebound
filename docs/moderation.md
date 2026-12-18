@@ -34,8 +34,9 @@ moderator role beyond it yet.
   `dev:login --admin`. A moderator therefore cannot be created by a bug in a
   form, only by someone with database access.
 - **`canUseCube` is separate from `canViewCube`**: readable is not usable.
-  Cloning, drafting and following all go through the stricter one, so a hidden
-  cube cannot be copied out from under the moderation by its own owner.
+  Cloning, drafting, following and the cube's Buy list all go through the
+  stricter one, so a hidden cube cannot be copied out from under the moderation
+  by its own owner.
 - **The exclusion lives in `conditions()` in `discovery.ts`, above the
   `includeNonPublic` branch**, so it applies to *every* listing — Explore, a
   profile, the followed tab, the sitemap, and the owner's own `/cubes`. That

@@ -32,6 +32,10 @@
   primary buttons stay high-contrast neutral (`bg-ink text-surface`). A page
   with three orange buttons reads as three warnings. Warnings are amber and
   deliberately a different hue; do not reach for the accent for them.
+  **The one decorative use is the cube's Buy tile, approved by the owner on 18
+  December 2026**: in the phone tile row it wears an accent outline
+  (`actionTile.buy`), and on desktop the button turns accent only while its
+  menu is open, which is state. Do not take it as precedent.
 - **Fields are floored at 16px below `sm`, in one rule in `globals.css`.** iOS
   Safari zooms the whole page in when you focus a control whose text is under
   16px, and every field here is `text-sm` (14px) or smaller — so tapping the
@@ -76,7 +80,8 @@
   button needed noticing again. The three left are on `<label>`, which is not in
   the selector and gets no pointer from the browser either.
 - **Shared class strings live in `src/lib/ui.ts`** — `btn`, `input`, `panel`,
-  `tab`, `segment`, `cardTab`, `underlineTab`, `badge`, `menu`, `link`. Strings
+  `tab`, `segment`, `cardTab`, `underlineTab`, `badge`, `actionTile`, `menu`,
+  `link`. Strings
   rather than components, in a plain `.ts` with no `"use client"`, so both
   server and client components can import them (the same rule under
   Conventions about shared *values* living in `src/lib/`) and so call sites
@@ -185,7 +190,12 @@ sign-in methods, and nothing else yet; see [auth.md](auth.md).
   the owner decided it also goes on each card's own page**, in the header,
   because that page is about that one card and is the site's own page, not a
   cube owner's content, so the reasons that keep tips off a cube page do not
-  apply. It still appears on no other page directly. How it works is in
+  apply. **Item 6s added a Buy button for the whole cube** to a cube's header,
+  public page and editor alike, by the owner's choice from mockups on 18
+  December 2026. It is the one site-level ask on a public cube page: it sits
+  among the site's own controls beside Share and Clone, not in the owner's
+  content, and it buys the cube the visitor is looking at. Neither link
+  appears on any other page directly. How both work is in
   [card-browser.md](card-browser.md).
 - `not-found.tsx` covers unknown URLs *and* every `notFound()` call, so a
   private cube and a cube that never existed look identical — the 404 must not

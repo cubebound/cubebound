@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { setFollowAction } from "@/app/explore/actions";
+import { FollowIcon } from "@/components/action-icons";
+import { actionTile } from "@/lib/ui";
 
 /**
  * Follow or unfollow a cube.
@@ -24,6 +26,7 @@ export default function FollowButton({
   returnPath,
   signedIn,
   size = "md",
+  tile = false,
 }: {
   cubeId: string;
   following: boolean;
@@ -31,6 +34,8 @@ export default function FollowButton({
   returnPath: string;
   signedIn: boolean;
   size?: "sm" | "md";
+  /** In a cube header that turns into phone tiles (`actionTile` in ui.ts). */
+  tile?: boolean;
 }) {
   const router = useRouter();
   const [optimistic, setOptimistic] = useState(following);
@@ -44,15 +49,23 @@ export default function FollowButton({
   // Neither state is filled. Following is a state, not a call to action, and on
   // the cube page a filled one would out-shout Clone, which is the visitor's
   // actual primary action. "On" is a tinted fill instead.
-  const style = optimistic
-    ? "border-line-strong bg-sunken text-ink hover:bg-hover"
-    : "border-line hover:bg-hover";
+  const style =
+    (optimistic
+      ? "border-line-strong bg-sunken text-ink hover:bg-hover"
+      : "border-line hover:bg-hover") + (tile ? ` justify-center ${actionTile.button}` : "");
 
   if (!signedIn) {
     return (
-      <Link href="/login" className={`${base} ${style}`} title="Sign in to follow cubes">
-        Follow
-        {followers > 0 && <span className="tabular-nums opacity-70">{followers}</span>}
+      <Link
+        href="/login"
+        className={`${base} ${style} ${tile ? actionTile.item : ""}`}
+        title="Sign in to follow cubes"
+      >
+        {tile && <FollowIcon />}
+        <span className="inline-flex items-center gap-1.5">
+          Follow
+          {followers > 0 && <span className="tabular-nums opacity-70">{followers}</span>}
+        </span>
       </Link>
     );
   }
@@ -60,7 +73,7 @@ export default function FollowButton({
   const shown = followers + (optimistic === following ? 0 : optimistic ? 1 : -1);
 
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className={`relative inline-flex items-center gap-2 ${tile ? actionTile.item : ""}`}>
       <button
         type="button"
         disabled={pending}
@@ -86,10 +99,19 @@ export default function FollowButton({
         }}
         className={`${base} ${style}`}
       >
-        {optimistic ? "Following" : "Follow"}
-        {shown > 0 && <span className="tabular-nums opacity-70">{shown}</span>}
+        {tile && <FollowIcon />}
+        {/* One span, so the tile layout stacks the icon over "Follow 12"
+            rather than over each word. */}
+        <span className="inline-flex items-center gap-1.5">
+          {optimistic ? "Following" : "Follow"}
+          {shown > 0 && <span className="tabular-nums opacity-70">{shown}</span>}
+        </span>
       </button>
-      {error && <span className="text-xs text-red-600 dark:text-red-400">{error}</span>}
+      {error && (
+        <span className={`text-xs text-red-600 dark:text-red-400 ${tile ? actionTile.note : ""}`}>
+          {error}
+        </span>
+      )}
     </span>
   );
 }

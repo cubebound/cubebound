@@ -1,10 +1,11 @@
 /**
  * "Buy on TCGplayer" links, carrying the site's affiliate tracking.
  *
- * Pure and dependency-free so the client `CardDetail` can import it without
- * pulling anything server-side behind it. It takes card text and the affiliate
- * link code and nothing else (a product id is the card's, not the page's): no cube, user or page goes in, so nothing about a
- * private or unlisted cube can reach the URL however the caller is placed.
+ * Pure and dependency-free so client components can import it without pulling
+ * anything server-side behind it. It takes card names, product ids, counts and
+ * the affiliate link code and nothing else: no cube, user or page goes in, so
+ * nothing identifying a private or unlisted cube can reach TCGplayer however
+ * the caller is placed. A whole cube's list is its card names and counts only.
  * See "Buying a card from the detail box" in docs/card-browser.md.
  *
  * **The format is Impact's.** TCGplayer's affiliate programme runs through
@@ -86,4 +87,58 @@ export function tcgplayerBuyUrl(
   const url = new URL(`/${affiliateId}`, TCGPLAYER_AFFILIATE_HOST);
   url.searchParams.set(TCGPLAYER_DESTINATION_PARAM, destination);
   return url.toString();
+}
+
+/* ── Buying a whole cube ──────────────────────────────────────────────────
+   See "Buying a whole cube" in docs/card-browser.md. */
+
+/**
+ * TCGplayer's Mass Entry, posted to as a form. It stores the list, answers with
+ * a redirect to `massentry?loaddata=<id>`, and sends that through
+ * `affiliateurl` so the click is credited (checked 17 December 2026: the
+ * landed URL carried our `irpid`). A form rather than a link because a cube
+ * does not fit in one: past about 200 cards Impact refuses the URL outright.
+ * The cost is that the page opens on Magic, whatever is sent, so the menu
+ * says to pick Riftbound. The stored list expires within minutes, which is why
+ * it is posted at click time and never prepared ahead.
+ */
+export const TCGPLAYER_MASS_ENTRY_URL = "https://store.tcgplayer.com/massentry";
+
+/** The form's two fields: the list, and the affiliate link that credits it. */
+export const TCGPLAYER_MASS_ENTRY_LIST_FIELD = "c";
+export const TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD = "affiliateurl";
+
+/**
+ * Mass Entry's list text: `N Name` lines joined by `||`, one per name, copies
+ * of the same name added together whatever printing or section they came
+ * from. A `|` or line break inside a name is dropped so it cannot split an
+ * entry; empty names and non-positive counts are skipped.
+ */
+export function massEntryText(entries: readonly { name: string; count: number }[]): string {
+  const totals = new Map<string, number>();
+  for (const { name, count } of entries) {
+    const clean = name.replace(/[|\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean || !Number.isSafeInteger(count) || count <= 0) continue;
+    totals.set(clean, (totals.get(clean) ?? 0) + count);
+  }
+  return [...totals].map(([name, count]) => `${count} ${name}`).join("||");
+}
+
+/**
+ * The Mass Entry form for a list, or null with no affiliate code or nothing
+ * to send. Exactly two fields: the list and the affiliate link, so nothing
+ * about the cube (its name, address or owner) can ride along.
+ */
+export function tcgplayerMassEntryForm(
+  list: string,
+  affiliateId: string | null = tcgplayerAffiliateId(),
+): { action: string; fields: Record<string, string> } | null {
+  if (!affiliateId || !LINK_CODE.test(affiliateId) || !list) return null;
+  return {
+    action: TCGPLAYER_MASS_ENTRY_URL,
+    fields: {
+      [TCGPLAYER_MASS_ENTRY_LIST_FIELD]: list,
+      [TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD]: new URL(`/${affiliateId}`, TCGPLAYER_AFFILIATE_HOST).toString(),
+    },
+  };
 }

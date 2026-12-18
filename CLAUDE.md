@@ -298,7 +298,7 @@ job.
 | Touching | Read |
 | --- | --- |
 | A card query, a filter, sorting, `/cards` | [docs/card-browser.md](docs/card-browser.md) |
-| A card's own page, `/cards/{type}/{slug}`, `cardPagePath`, a percentage on screen, the buy link, `buy-links.ts` | [docs/card-browser.md](docs/card-browser.md) |
+| A card's own page, `/cards/{type}/{slug}`, `cardPagePath`, a percentage on screen, the buy links, `buy-links.ts`, `buy-cube.tsx` | [docs/card-browser.md](docs/card-browser.md) |
 | `base_id`, `collapseKey`, the printing picker, retired promo sets, `card-ids.ts`, `0003` | [docs/printings.md](docs/printings.md) |
 | The sync, an adapter, `scripts/card-sources/`, tcgcsv, `tcgplayer-products.ts` | [docs/card-data.md](docs/card-data.md) |
 | Card art, a thumbnail, an `<img>`, `card-art.tsx` | [docs/card-images.md](docs/card-images.md) |

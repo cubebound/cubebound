@@ -438,3 +438,64 @@ is here. The heading keeps its name because code comments cite it.
   one. A malformed code must yield no link. It also tests the sync's product
   matcher against literal tcgcsv shapes, with no network. It also fails if any file in `src/` other than
   `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.
+
+## Buying a whole cube
+
+A cube's header carries a **Buy** button that sends the cube's card list to
+TCGplayer's Mass Entry, which turns a list into a cart. It is `BuyCube` in
+`cube/[username]/[slug]/buy-cube.tsx`, on the public page between Share and
+Draft and on the editor's header, and it opens a menu: a sheet from the bottom
+on a phone, a dropdown on desktop, which is the design the owner chose from
+mockups on 18 December 2026. Why a cube page may carry it is in the tips bullet
+of [chrome-and-theme.md](chrome-and-theme.md); how the phone row lays it out is
+in [cube-access.md](cube-access.md); what it sends and what it keeps back is in
+[security.md](security.md).
+
+- **It is a real form POST to `store.tcgplayer.com/massentry`, not a link,
+  because a cube does not fit in a URL.** A link through the affiliate host
+  carrying the list as `c=` worked for a small list, and even preselected
+  Riftbound, but measured on 17 December 2026 a 300-card cube (8.8k characters)
+  made Impact's redirect answer 400, and an 11k-character URL straight to
+  TCGplayer answered 414. The form posts two fields, the list (`c`) and
+  `affiliateurl`, the short tracking link `https://partner.tcgplayer.com/<code>`,
+  and the landed URL carried our `irpid`, so the click is credited. The field
+  names and the URL are constants in `buy-links.ts`, read by `check:buy-link`.
+  It opens in a new tab, for the same reason as the card link: in the editor
+  the staged edits live in this one.
+- **The list is built at click time and never stored or prepared ahead.**
+  TCGplayer keeps the posted list, 301s to `massentry?loaddata=<uuid>` with
+  Impact's click parameters attached, and that id expires within minutes, so
+  a saved or cached Mass Entry URL would be a dead link by the time anyone
+  opened it.
+- **The page opens with Magic selected in the product line box, whatever is
+  sent.** That is the cost of the form route; the link route preselected
+  Riftbound only because it could not carry a real cube. Switching the box to
+  Riftbound keeps the list, so the menu says so: "If TCGplayer opens on Magic,
+  choose Riftbound in the product line box." Do not drop that line while the
+  behaviour holds.
+- **The list is `N Name` entries joined by `||`, one per card name**, built by
+  `massEntryText` from `buyListEntries` in `src/lib/cube-cards.ts`. Each card is
+  named by `cardPageName`, so every printing of a card folds into one entry and
+  a legend reads "Champion, Title", which is how TCGplayer names its products.
+  A `|` or line break inside a name is dropped so it cannot split an entry. The
+  maybeboard is left out, being a shortlist rather than the cube, and so are
+  tokens, the same rule Clone follows.
+- **Two choices: "Main deck cards" and "Everything, with legends and
+  battlefields".** The first counts the main section only; the second every
+  section but the maybeboard, runes included. Main is the default when the
+  cube has any.
+- **It costs no read.** `buyListEntries` runs on the server over rows both
+  pages already load, and the entries arrive as a prop.
+- **No affiliate code means no button**, the same rule as the card link: the
+  pages skip building the list, `BuyCube` renders nothing, and
+  `tcgplayerMassEntryForm` returns null, as it does for a malformed code or an
+  empty list.
+- **It is gated on `canUseCube`, not `canViewCube`**, like an export: sending a
+  cube's list elsewhere is using it, so a hidden cube or a suspended owner's
+  cube shows no Buy button even to its owner. Why the two differ is
+  [moderation.md](moderation.md)'s.
+- **`check:buy-link` renders `BuyCubeForm`**, the menu's body, exported for
+  exactly that, and reads both cube `page.tsx` files for `<BuyCube` and
+  `canUseCube(`, for the same reason it reads the card page: the pages need a
+  database and dev has no affiliate code. What it asserts is in
+  [checks.md](checks.md).

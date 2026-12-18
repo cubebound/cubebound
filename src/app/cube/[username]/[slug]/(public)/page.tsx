@@ -17,22 +17,24 @@ import { popularityForCards } from "@/lib/card-popularity";
 import { loadCardPopularityIfAvailable, loadCube, loadViewer } from "@/lib/cube-request";
 import type { SearchParams } from "@/lib/card-search-params";
 import { CubeModerationPanel } from "@/components/moderation-panel";
-import { canViewCube } from "@/lib/cube-access";
+import { canUseCube, canViewCube } from "@/lib/cube-access";
 import { CUBE_VIEW_COOKIE, resolveCubeView } from "@/lib/cube-view";
 import { metaDescription } from "@/lib/meta";
 import { CARDS_PER_ROW_COOKIE, resolveCardsPerRow } from "@/lib/cards-per-row";
 import { CubeTabPanel, CubeTabProvider, CubeTabRow } from "@/components/cube-tab-switch";
 import { CARD_TABS } from "@/lib/cube-tabs";
-import { countCopies } from "@/lib/cube-cards";
+import { buyListEntries, countCopies } from "@/lib/cube-cards";
 import {
   CUBE_LIST_SECTIONS,
   CUBE_SECTION_LABELS,
   type CubeSection,
 } from "@/lib/riftbound";
 import { resolveSiteUrl } from "@/lib/site-url";
-import { btn, panelEmpty } from "@/lib/ui";
+import { actionTile, btn, panelEmpty } from "@/lib/ui";
 
 import CloneButton from "@/components/clone-cube";
+import { DraftIcon } from "@/components/action-icons";
+import BuyCube from "../buy-cube";
 import ShareButton from "../share-button";
 
 interface RouteParams {
@@ -175,6 +177,14 @@ export default async function CubePage({
   // use), so the copied link is absolute and stable rather than depending on
   // where the client happens to be.
   const shareUrl = `${resolveSiteUrl(await headers())}${basePath}`;
+  // "Buy this cube": names and counts from the rows already read, so no query.
+  // Gated like an export: sending a cube's list elsewhere is using it, which a
+  // hidden or suspended owner's cube may not be, even for an admin viewing it.
+  // Built only with an affiliate code, so a page with no button carries none.
+  const buyEntries =
+    process.env.NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID && canUseCube(cube, viewerId)
+      ? buyListEntries(allCards)
+      : [];
   return (
     <CardsPerRowProvider initial={perRow}>
       <CubeViewProvider initial={view}>
@@ -193,7 +203,7 @@ export default async function CubePage({
         </div>
       )}
 
-      <header className="mb-5">
+      <header className={`mb-5 ${actionTile.container}`}>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-semibold">{cube.name}</h1>
           {cube.visibility !== "public" && (
@@ -201,15 +211,17 @@ export default async function CubePage({
               {cube.visibility}
             </span>
           )}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className={`ml-auto flex flex-wrap items-center gap-2 ${actionTile.row}`}>
             <FollowButton
               cubeId={cubeId}
               following={following}
               followers={followers}
               returnPath={basePath}
               signedIn={Boolean(current?.profile)}
+              tile
             />
-            <ShareButton url={shareUrl} visibility={cube.visibility} />
+            <ShareButton url={shareUrl} visibility={cube.visibility} tile />
+            {buyEntries.length > 0 && <BuyCube entries={buyEntries} />}
             <Link
               /* `?new=1` opens the settings rather than resuming. "Draft"
                  on a cube means "set one up"; picking up where you left off is
@@ -217,8 +229,9 @@ export default async function CubePage({
                  and silently resuming made the settings unreachable from here
                  for anyone who had drafted this cube before. */
               href={`${basePath}/draft?new=1`}
-              className={btn.secondarySm}
+              className={`${btn.secondarySm} ${actionTile.button} ${actionTile.item}`}
             >
+              <DraftIcon />
               Draft
             </Link>
             <CloneButton
@@ -227,6 +240,7 @@ export default async function CubePage({
               sourceName={cube.name}
               viewerUsername={current?.profile?.username ?? null}
               prominent
+              tile
             />
           </div>
         </div>

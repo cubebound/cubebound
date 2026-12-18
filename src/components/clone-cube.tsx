@@ -13,7 +13,8 @@ import {
 
 import { cloneCubeAction, type ActionState } from "@/app/cube/actions";
 import { slugify } from "@/lib/slug";
-import { btn, errorText, help, input, label as labelClass } from "@/lib/ui";
+import { CloneIcon } from "@/components/action-icons";
+import { actionTile, btn, errorText, help, input, label as labelClass } from "@/lib/ui";
 
 const initial: ActionState = {};
 
@@ -41,6 +42,7 @@ export default function CloneButton({
   sourceName,
   viewerUsername,
   prominent = true,
+  tile = false,
 }: {
   username: string;
   slug: string;
@@ -50,9 +52,12 @@ export default function CloneButton({
   /** Cloning is the main thing a visitor can do here, so it leads for them.
    *  On your own cube it steps aside for Edit. */
   prominent?: boolean;
+  /** In a cube header that turns into phone tiles (`actionTile` in ui.ts). */
+  tile?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const buttonClass = prominent ? btn.primarySm : btn.secondarySm;
+  const buttonClass =
+    (prominent ? btn.primarySm : btn.secondarySm) + (tile ? ` ${actionTile.button} ${actionTile.item}` : "");
 
   if (!viewerUsername) {
     // Back to this cube once signed in, so Clone is one click away again
@@ -62,6 +67,7 @@ export default function CloneButton({
         href={`/login?next=${encodeURIComponent(`/cube/${username}/${slug}`)}`}
         className={buttonClass}
       >
+        {tile && <CloneIcon />}
         Clone
       </Link>
     );
@@ -83,6 +89,7 @@ export default function CloneButton({
         className={buttonClass}
         title="Copy this cube's cards into a new private cube of your own"
       >
+        {tile && <CloneIcon />}
         Clone
       </Link>
       {open && (

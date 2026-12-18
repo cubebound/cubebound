@@ -22,12 +22,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { BrowseCard } from "../src/db/queries/cards";
 import { BuyOnTcgplayer, CardDetail } from "../src/components/card-visuals";
 import {
+  massEntryText,
   TCGPLAYER_AFFILIATE_HOST,
   TCGPLAYER_DESTINATION_PARAM,
+  TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD,
+  TCGPLAYER_MASS_ENTRY_LIST_FIELD,
+  TCGPLAYER_MASS_ENTRY_URL,
   TCGPLAYER_PRODUCT_URL,
   TCGPLAYER_SEARCH_URL,
   tcgplayerBuyUrl,
+  tcgplayerMassEntryForm,
 } from "../src/lib/buy-links";
+import { BuyCubeForm } from "../src/app/cube/[username]/[slug]/buy-cube";
+import { buyListEntries } from "../src/lib/cube-cards";
 import { cardPageName } from "../src/lib/card-popularity";
 import {
   comparableName,
@@ -272,6 +279,122 @@ const renderLink = (productId: number | null) =>
     rows,
   );
   expect(!twice.exact.has("VEN-150"), "two products claiming one card must match neither, not pick one");
+}
+
+// ---- buying a whole cube --------------------------------------------------
+// The list TCGplayer's Mass Entry receives, and the form that sends it. Every
+// way this goes wrong is quiet too: a lost affiliate field still opens the
+// list, it just earns nothing, and a cube field added to the form would send
+// a private cube's name to another company.
+{
+  const SECRET = "SentinelCubeName-private-slug";
+  const row = (over: Partial<Parameters<typeof buyListEntries>[0][number]>) => ({
+    id: "CHK-010",
+    name: "Pit Rookie",
+    type: "Unit",
+    champion: null,
+    supertype: null,
+    section: "main",
+    quantity: 1,
+    // Cube context riding on the row object: none of it may reach TCGplayer.
+    cubeName: SECRET,
+    cubeSlug: SECRET,
+    ...over,
+  });
+  const entries = buyListEntries([
+    row({}),
+    // Another printing of the same card, in another section: one entry.
+    row({ id: "CHK-010a", name: "Pit Rookie (Alternate Art)", section: "legends", quantity: 2 }),
+    // A legend is written champion first, the way TCGplayer names it.
+    row({ id: "CHK-011", name: "Battle Mistress", type: "Legend", champion: "Sivir", section: "legends" }),
+    row({ id: "CHK-012", name: "Kai'Sa, Survivor", section: "main", quantity: 3 }),
+    // Never sent: a token, and the maybeboard.
+    row({ id: "CHK-T01", name: "Recruit", supertype: "Token" }),
+    row({ id: "CHK-013", name: "Shortlisted", section: "maybeboard" }),
+  ]);
+  const byName = new Map(entries.map((entry) => [entry.name, entry]));
+  expect(
+    byName.get("Pit Rookie")?.main === 1 && byName.get("Pit Rookie")?.total === 3,
+    `every printing and section of a card folds into one entry, got ${JSON.stringify(byName.get("Pit Rookie"))}`,
+  );
+  expect(byName.has("Sivir, Battle Mistress"), "a legend is sent champion first, as decks and TCGplayer name it");
+  expect(byName.get("Kai'Sa, Survivor")?.main === 3, "an apostrophe and comma in a name survive");
+  expect(!byName.has("Recruit"), "a token is not a card and must not be sent");
+  expect(!byName.has("Shortlisted"), "the maybeboard is not part of the cube and must not be sent");
+  expect(
+    [...byName.keys()].every((name) => !/\(/.test(name)),
+    "a printing treatment must be stripped from the name sent",
+  );
+
+  const main = massEntryText(entries.map((entry) => ({ name: entry.name, count: entry.main })));
+  const all = massEntryText(entries.map((entry) => ({ name: entry.name, count: entry.total })));
+  expect(main === "1 Pit Rookie||3 Kai'Sa, Survivor", `the main deck list is wrong: ${main}`);
+  expect(
+    all === "3 Pit Rookie||1 Sivir, Battle Mistress||3 Kai'Sa, Survivor",
+    `the whole-cube list is wrong: ${all}`,
+  );
+  expect(
+    massEntryText([{ name: "Bad|Name\nHere", count: 1 }, { name: "  ", count: 2 }, { name: "Zero", count: 0 }]) ===
+      "1 Bad Name Here",
+    "a | or line break must not split an entry, and empty or zero entries are dropped",
+  );
+
+  expect(tcgplayerMassEntryForm(all, null) === null, "no affiliate code must mean no form");
+  expect(tcgplayerMassEntryForm(all, "../evil?x=") === null, "a malformed affiliate code must mean no form");
+  expect(tcgplayerMassEntryForm("", AFFILIATE_ID) === null, "an empty list must mean no form");
+  const form = tcgplayerMassEntryForm(all, AFFILIATE_ID);
+  expect(form?.action === TCGPLAYER_MASS_ENTRY_URL, `the form posts somewhere other than Mass Entry: ${form?.action}`);
+  expect(
+    JSON.stringify(Object.keys(form?.fields ?? {}).sort()) ===
+      JSON.stringify([TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD, TCGPLAYER_MASS_ENTRY_LIST_FIELD].sort()),
+    `the form must carry exactly the list and the affiliate link, got ${Object.keys(form?.fields ?? {}).join(", ")}`,
+  );
+  expect(
+    form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD] === `${TCGPLAYER_AFFILIATE_HOST}/${AFFILIATE_ID}`,
+    `the affiliate field must be the tracking link with our code, got ${form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD]}`,
+  );
+  expect(!JSON.stringify(form).includes(SECRET), "cube context reached what is sent to TCGplayer");
+
+  // The rendered menu body: a real POST, in a new tab, with no referrer.
+  process.env[ENV] = AFFILIATE_ID;
+  const html = renderToStaticMarkup(
+    createElement(BuyCubeForm, { entries, mainCount: 4, allCount: 7 }),
+  );
+  delete process.env[ENV];
+  const formTag = /<form[^>]*>/.exec(html)?.[0] ?? "";
+  expect(/method="post"/.test(formTag), "the Buy form must POST: Mass Entry takes a long list no other way");
+  expect(decode(formTag).includes(`action="${TCGPLAYER_MASS_ENTRY_URL}"`), `the Buy form posts elsewhere: ${formTag}`);
+  expect(/target="_blank"/.test(formTag), "the Buy form must open a new tab (editor work lives in this one)");
+  const formRel = (/rel="([^"]*)"/.exec(formTag)?.[1] ?? "").split(/\s+/);
+  for (const token of ["noopener", "noreferrer"]) {
+    expect(formRel.includes(token), `the Buy form's rel must include ${token}: a private cube's address must not ride along`);
+  }
+  const hidden = [...html.matchAll(/<input type="hidden" name="([^"]*)"/g)].map((m) => m[1]).sort();
+  expect(
+    JSON.stringify(hidden) ===
+      JSON.stringify([TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD, TCGPLAYER_MASS_ENTRY_LIST_FIELD].sort()),
+    `the Buy form must send exactly the list and the affiliate link, got ${hidden.join(", ")}`,
+  );
+  for (const label of ["Main deck cards", "Everything, with legends and battlefields", "Open the list on TCGplayer"]) {
+    expect(html.includes(label), `the Buy menu lost "${label}"`);
+  }
+  expect(
+    renderToStaticMarkup(createElement(BuyCubeForm, { entries, mainCount: 4, allCount: 7 })) === "",
+    "with no affiliate code, the Buy menu must render nothing",
+  );
+
+  // Both cube pages render the button. A static read, as for the card page.
+  for (const page of [
+    "src/app/cube/[username]/[slug]/(public)/page.tsx",
+    "src/app/cube/[username]/[slug]/edit/page.tsx",
+  ]) {
+    const source = readFileSync(page, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(/<BuyCube\b/.test(source), `${page} must render <BuyCube>: the cube's Buy button (see docs/card-browser.md)`);
+    expect(/canUseCube\(/.test(source), `${page} must gate the Buy list on canUseCube, as exports are`);
+  }
 }
 
 // ---- nobody builds a TCGplayer link by hand -------------------------------
