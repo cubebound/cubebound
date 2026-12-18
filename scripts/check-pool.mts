@@ -24,7 +24,7 @@
  *
  *   npm run check:pool
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import {
   getCardIdentities,
@@ -396,6 +396,42 @@ try {
     "the card pool must be read through sharedCache (src/db/cache.ts): getCubeCards " +
       "hydrates from it, and per-instance reads of it were half of Supabase egress",
   );
+  // An action's `revalidatePath(p)` expires every shared entry read while the
+  // action re-renders (and, through a redirect, while its target renders),
+  // because each entry carries the route's `_N_T_` path tags. Every cube-editor
+  // save was re-reading the ~1.2 MB card pool and the popularity sets from the
+  // database that way. Actions re-render with `refresh()`; only the auth,
+  // settings and moderation actions keep `revalidatePath("/", "layout")`, which
+  // docs/auth.md requires. The whole of `src/` is scanned, not just files named
+  // `actions.ts`, so a call in a module this list never knew about still fails.
+  const stripComments = (source: string) =>
+    source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const sourceFiles = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sourceFiles(path);
+      return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];
+    });
+  for (const file of sourceFiles("src")) {
+    const calls = stripComments(readFileSync(file, "utf8")).match(/revalidatePath\([^)]*\)/g) ?? [];
+    for (const call of calls) {
+      expect(
+        /^revalidatePath\(\s*"\/"\s*,\s*"layout"\s*\)$/.test(call),
+        `${file} calls ${call}: an action re-renders with refresh() from next/cache, ` +
+          `because a revalidatePath tag forces every shared-cache read in the re-render ` +
+          `to the database. Only revalidatePath("/", "layout") is allowed, for auth and ` +
+          `profile changes. See docs/page-speed.md`,
+      );
+    }
+  }
+  const cubeActions = stripComments(readFileSync("src/app/cube/actions.ts", "utf8"));
+  const revalidateCubeBody = /function revalidateCube\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(cubeActions)?.[1];
+  expect(
+    revalidateCubeBody !== undefined && /\brefresh\(\)/.test(revalidateCubeBody),
+    "revalidateCube in src/app/cube/actions.ts must call refresh(): it runs after every " +
+      "editor save (see docs/page-speed.md)",
+  );
+
   // The card page's pairing rows: a query per render was the largest egress
   // line left once cube pages moved onto the pool (~7,350 calls a day).
   const cardPageSource = readFileSync("src/app/cards/[type]/[slug]/page.tsx", "utf8");

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 
 import {
   getCubeById,
@@ -130,7 +130,7 @@ export async function startDraftAction(
     humanSeat: 0,
   });
 
-  revalidatePath(returnPath.startsWith("/") ? returnPath : "/");
+  refresh();
   return { draftId: draft.id };
 }
 
@@ -139,6 +139,9 @@ export async function startDraftAction(
 export async function makePickAction(
   draftId: string,
   cardId: string,
+  // Unused since refresh() replaced revalidatePath(returnPath) in item 6p; kept
+  // so the callers' signatures stay put.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   returnPath: string,
 ): Promise<DraftActionState> {
   const owned = await requireOwnDraft(draftId);
@@ -166,7 +169,7 @@ export async function makePickAction(
   );
   if (next.state.status === "complete") await markDraftComplete(owned.draft.id);
 
-  revalidatePath(returnPath.startsWith("/") ? returnPath : "/");
+  refresh();
   return {};
 }
 
@@ -176,6 +179,9 @@ export async function setCardBoardAction(
   round: number,
   pickNumber: number,
   board: "main" | "side",
+  // Unused since refresh() replaced revalidatePath(returnPath) in item 6p; kept
+  // so the callers' signatures stay put.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   returnPath: string,
 ): Promise<DraftActionState> {
   const owned = await requireOwnDraft(draftId);
@@ -183,7 +189,7 @@ export async function setCardBoardAction(
   if (board !== "main" && board !== "side") return { error: "Unknown board." };
 
   await setPickBoard(owned.draft.id, owned.draft.humanSeat, round, pickNumber, board);
-  revalidatePath(returnPath.startsWith("/") ? returnPath : "/");
+  refresh();
   return {};
 }
 
@@ -193,7 +199,7 @@ export async function deleteDraftAction(draftId: string): Promise<DraftActionSta
   if ("error" in owned) return { error: owned.error };
 
   await deleteDraft(owned.draft.id, owned.profile.id);
-  revalidatePath("/drafts");
+  refresh();
   return {};
 }
 

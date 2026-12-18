@@ -1044,6 +1044,9 @@ export interface CardPool {
  *   tip it over, at which point it would stop being cached, silently.
  */
 async function readCardPool(): Promise<BrowseCard[]> {
+  // One line per real read, so the logs show how often the pool comes from the
+  // database rather than the shared cache; docs/monitoring.md has the rate.
+  console.info("card pool: reading every card row from the database");
   const rows = await db
     .select({
       ...browseColumns,

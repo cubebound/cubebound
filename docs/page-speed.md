@@ -123,13 +123,29 @@ Two things dominate, and neither is the amount of data.
     use: key it by period and have a cron write the next one ahead.** Arguments
     to a `sharedCache` reader are part of its key, which is how a period
     reaches it. Card popularity is built that way ([discovery.md](discovery.md)).
-  - **`revalidatePath` expires shared entries too.** `unstable_cache` passes
-    the request's implicit path tags as soft tags, so `revalidatePath(p)`
-    expires entries read under `p`, and `revalidatePath('/', 'layout')`
-    (sign-out, username claim, account deletion, the moderation actions)
-    expires every one, the card pool and popularity included. Whether that
-    reaches other instances depends on Vercel's cache handler, so nothing
-    relies on it.
+  - **A server action re-renders with `refresh()` from `next/cache`, never
+    `revalidatePath(p)`.** `revalidatePath(p)` adds `_N_T_<p>` to the
+    action's revalidated tags, and `unstable_cache` passes the request's
+    implicit path tags as soft tags, so every shared entry read while the
+    action re-renders counts as expired and is read from the database in the
+    foreground; an action that redirects forwards those tags to the target
+    (`x-next-revalidated-tags`), so its render pays too. Every cube-editor
+    save was re-reading the ~1.2 MB card pool and the popularity sets that
+    way (Next 16.4.6, seen with `NEXT_PRIVATE_DEBUG_CACHE=1` as
+    `expired tags [ 'card-pool', ... ]`). `refresh()` records no tags: the
+    page the action ran on still re-renders in the response and the client
+    drops its cached pages. **The only exception is
+    `revalidatePath("/", "layout")`** in the auth, settings and moderation
+    actions, which the nav needs ([auth.md](auth.md)); it still expires every
+    shared entry on that request, accepted because those actions are rare.
+    Whether that reaches other instances depends on Vercel's cache handler,
+    so nothing relies on it. **`refresh()` is only equivalent because every
+    route is dynamic** (the client's `staleTimes.dynamic` defaults to 0) and
+    no `<Link>` sets `prefetch={true}`: adding either, or a static route,
+    would let another page's cached copy outlive an edit, and the cost of
+    `revalidatePath` has to be weighed again. `refresh()` throws outside a
+    server action. `check:pool` fails on any other `revalidatePath` in
+    `src/`.
   - **The key must change when the value's shape does.** The cache outlives a
     deploy, and Next keys on the callback's source text, which does not change
     when a column list it spreads changes elsewhere.

@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 
 import { getCubeById } from "@/db/queries/cubes";
 import { followCube, unfollowCube } from "@/db/queries/discovery";
@@ -36,6 +36,9 @@ async function requireFollowableCube(cubeId: string) {
 export async function setFollowAction(
   cubeId: string,
   following: boolean,
+  // Unused since refresh() replaced revalidatePath(returnPath) in item 6p; kept
+  // so the callers' signatures stay put.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   returnPath: string,
 ): Promise<FollowState> {
   const allowed = await requireFollowableCube(cubeId);
@@ -44,8 +47,6 @@ export async function setFollowAction(
   if (following) await followCube(allowed.cube.id, allowed.profile.id);
   else await unfollowCube(allowed.cube.id, allowed.profile.id);
 
-  revalidatePath(returnPath.startsWith("/") ? returnPath : "/");
-  revalidatePath("/cubes");
-  revalidatePath("/explore");
+  refresh();
   return {};
 }
