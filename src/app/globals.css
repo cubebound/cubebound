@@ -50,9 +50,16 @@
      if the two drift, one mix percentage stops reading the same in both
      themes, which is the whole reason this variable exists. */
   --tint-base: var(--surface-raised);
+
+  /* Tells the browser which palette to draw its own widgets in: a <select>'s
+     open option list, scrollbars, date pickers. Without it Chrome paints the
+     list white in either theme while the options inherit `--ink`, so in dark
+     the sort menu was near-white text on white. */
+  color-scheme: light;
 }
 
 .dark {
+  color-scheme: dark;
   --surface: #101013;
   --surface-raised: #17171b;
   --surface-sunken: #0c0c0f;

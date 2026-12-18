@@ -12,6 +12,12 @@
   every palette change was 74 edits and the variants had already drifted. A
   literal `zinc-`, `bg-white` or `text-white` in `src/` is now a bug unless it
   is a red destructive button or an overlay sitting on card art.
+- **`color-scheme` is set alongside the tokens** (`light` on `:root`, `dark`
+  on `.dark`), so it follows the theme cookie and the footer toggle. It is what
+  makes the browser draw its own widgets in the matching palette, and a
+  `<select>`'s open option list is one of those widgets. Before it was set,
+  Chrome drew that list white in both themes while the options inherited
+  `--ink`, which made the card browser's Sort menu near-white on white in dark.
 - **Ground is deliberately not pure black.** `#09090b` with flat hairline
   borders gave every panel the page's own colour, which reads as harsh and
   unfinished. Dark is `--surface: #101013` with `--surface-raised: #17171b` one
