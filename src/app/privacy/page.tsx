@@ -190,7 +190,8 @@ export default function PrivacyPolicy() {
             </li>
             <li>
               <strong className="font-medium">TCGplayer</strong>: a
-              card&rsquo;s details include a link to buy it on TCGplayer. The
+              card&rsquo;s details, and each card&rsquo;s own page, include a
+              link to buy it on TCGplayer. The
               link carries our affiliate code, so the site may earn a commission
               if you buy something. Nothing is sent to TCGplayer unless you
               click it. If you do, the link&rsquo;s affiliate code tells

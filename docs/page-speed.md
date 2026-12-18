@@ -160,6 +160,8 @@ Two things dominate, and neither is the amount of data.
   last. **A card page's pairing rows come from the pool too**, through
   `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
   times a day, they were the largest egress line left once cube pages moved.
+  The page's own card rides in that same call, for its Buy link's product id,
+  rather than adding a read.
   The popularity snapshot and the pick stats ([discovery.md](discovery.md))
   and `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
   **Not every memo should be**: what stays in-process only, and why, is in

@@ -175,6 +175,12 @@ written here, with its date.
     Product ids reach production only through `sync-cards`; until a card has
     one its link falls back to a TCGplayer search. Why the order matters is
     in [database.md](database.md).
+6r. The "Buy on TCGplayer" link on each card's own page, `/cards/{type}/{slug}`,
+    a follow-up to 6q, approved by the owner on 17 December 2026. It sits in
+    the page's header and opens the representative printing's product, as the
+    `/cards` box does. No migration. Why the page may carry it is in
+    [chrome-and-theme.md](chrome-and-theme.md); how it works is "Buying a
+    card from the detail box" in [card-browser.md](card-browser.md).
 
 **Next**
 

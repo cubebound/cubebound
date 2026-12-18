@@ -222,6 +222,27 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/**
+ * The "Buy on TCGplayer" link, for one card: the detail box's last block and
+ * the card page's header both render this, so the markup that makes it an
+ * affiliate link lives once. Nothing when there is no affiliate code.
+ *
+ * `sponsored` marks it as paid for search engines, and `noreferrer` matches
+ * the Ko-fi links: the affiliate network credits the click in its own
+ * redirect, not from the referrer. A new tab, because in the editor staged
+ * edits live in this one. No disclosure line beside it: the owner's call on 17
+ * December 2026, recorded with its tradeoff in docs/card-browser.md.
+ */
+export function BuyOnTcgplayer({ productId, name }: { productId: number | null; name: string }) {
+  const href = tcgplayerBuyUrl({ productId, name });
+  if (!href) return null;
+  return (
+    <a href={href} target="_blank" rel="sponsored noopener noreferrer" className={link}>
+      Buy on TCGplayer
+    </a>
+  );
+}
+
 export function CardDetail({
   card,
   onClose,
@@ -246,7 +267,8 @@ export function CardDetail({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const treatment = printingTreatment(card);
-  const buyUrl = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: cardPageName(card) });
+  const buyName = cardPageName(card);
+  const hasBuyLink = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: buyName }) !== null;
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -434,23 +456,9 @@ export function CardDetail({
               the least central reason the box is open. Inside the box itself
               rather than a caller's footer, so every surface that opens a card
               carries it and check:buy-link has one place to look. */}
-          {buyUrl && (
+          {hasBuyLink && (
             <div className="mt-4 border-t border-line pt-4 text-sm">
-              {/* `sponsored` marks it as paid for search engines, and
-                  `noreferrer` matches the Ko-fi links: the affiliate network
-                  credits the click in its own redirect, not from the referrer.
-                  A new tab, because in the editor staged edits live in this
-                  one. No disclosure line beside it: the owner's call on 17
-                  December 2026, recorded with its tradeoff in
-                  docs/card-browser.md. */}
-              <a
-                href={buyUrl}
-                target="_blank"
-                rel="sponsored noopener noreferrer"
-                className={link}
-              >
-                Buy on TCGplayer
-              </a>
+              <BuyOnTcgplayer productId={card.tcgplayerProductId} name={buyName} />
             </div>
           )}
         </div>
