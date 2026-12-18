@@ -29,7 +29,8 @@ and the comment explaining *why* travel with the DDL.
 - **What production has applied is read from production's schema, not from
   this doc or from its migration ledger.** Look for the object the migration
   creates: for an index, `select indexname from pg_indexes where tablename =
-  'cube_cards'`; for a table, `information_schema.tables`. The ledger is not
+  'cube_cards'`; for a table, `information_schema.tables`; for a column,
+  `information_schema.columns`. The ledger is not
   enough because a hand-applied migration writes no row to production's
   `drizzle.__drizzle_migrations`, and `0012` (moderation) and `0013`
   (`cube_cards_cube_id_section_idx`) were both applied by hand, on 16 and

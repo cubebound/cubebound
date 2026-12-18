@@ -488,6 +488,53 @@ try {
       `of all cards have more than one ability, so the sync is flattening them again`,
   );
 
+  // ---- TCGplayer product ids point at the right card ------------------------
+  // The sync's tcgcsv pass fills `tcgplayer_product_id`, and every way it goes
+  // wrong is silent: a set whose group never matched leaves every link in it a
+  // search, and a wrong set mapping sends a "Buy" link to a different card.
+  const products = await sql<
+    { id: string; name: string; type: string; supertype: string | null; set_code: string; tcgplayer_product_id: number | null }[]
+  >`select id, name, type, supertype, set_code, tcgplayer_product_id from cards`;
+  const cardsByProduct = new Map<number, Set<string>>();
+  for (const r of products) {
+    if (r.tcgplayer_product_id === null) continue;
+    const keys = cardsByProduct.get(r.tcgplayer_product_id) ?? new Set<string>();
+    keys.add(collapseIdentityKey(r));
+    cardsByProduct.set(r.tcgplayer_product_id, keys);
+  }
+  const sharedAcrossCards = [...cardsByProduct].filter(([, keys]) => keys.size > 1);
+  expect(
+    sharedAcrossCards.length === 0,
+    `${sharedAcrossCards.length} TCGplayer product id(s) are shared by different cards, e.g. ` +
+      sharedAcrossCards.slice(0, 3).map(([id, keys]) => `${id}: ${[...keys].join(" / ")}`).join("; ") +
+      " (see TCGplayer product ids in docs/card-data.md)",
+  );
+  const tokensWithProduct = products.filter((r) => isTokenCard(r) && r.tcgplayer_product_id !== null);
+  expect(
+    tokensWithProduct.length === 0,
+    `${tokensWithProduct.length} token row(s) carry a TCGplayer product id, e.g. ` +
+      tokensWithProduct.slice(0, 3).map((r) => r.id).join(", "),
+  );
+  const offeredProducts = products.filter((r) => !RETIRED_SETS.includes(r.set_code) && !isTokenCard(r));
+  const offeredSetCodes = [...new Set(offeredProducts.map((r) => r.set_code))].sort();
+  const setsWithout = offeredSetCodes.filter(
+    (set) => !offeredProducts.some((r) => r.set_code === set && r.tcgplayer_product_id !== null),
+  );
+  expect(
+    setsWithout.length === 0,
+    `no printing in ${setsWithout.join(", ")} has a TCGplayer product id: run npm run sync-cards, ` +
+      `and if that does not fill them, tcgcsv has no group matching the set code`,
+  );
+  // A warning, not a failure: TCGplayer lists a new card a little after Riot
+  // does, and a name the two spell differently is refused rather than guessed.
+  const noProduct = offeredProducts.filter((r) => r.tcgplayer_product_id === null);
+  if (noProduct.length > 0) {
+    console.warn(
+      `warning: ${noProduct.length} offered printing(s) have no TCGplayer product id and will link ` +
+        `to a search: ${noProduct.slice(0, 10).map((r) => r.id).join(", ")}`,
+    );
+  }
+
   console.log(
     `printings: ${rows.length} rows -> ${canonicals.size} base_id group(s), ` +
       `${collapsed.size} entries as the browser collapses them ` +

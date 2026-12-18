@@ -9,7 +9,8 @@ they're ours, not the game's.
 cards         id pk ("OGN-001"), base_id (indexed), name, set_code, collector_no,
               rarity, type, supertype, domains text[], energy_cost, power_cost jsonb,
               might, rules_text, keywords[], tags[], champion, artist,
-              image_full, image_thumb, data jsonb, updated_at
+              image_full, image_thumb, tcgplayer_product_id (nullable),
+              data jsonb, updated_at
 users         id uuid pk (mirrors auth.users.id), username unique, created_at
 cubes         id, owner_id → users, name, slug, description, primer,
               visibility ('public'|'unlisted'|'private'), created_at, updated_at
@@ -42,7 +43,11 @@ Migrations, in order — `0000` initial · `0001` add + backfill `base_id` ·
 (**applied to both environments by hand — see [environments.md](environments.md)**) ·
 `0014` moves every Legend, Rune and Battlefield row out of `main` into its own
 section (merging capped at 99, one unattributed `copy_moved` per row, no
-`cubes.updated_at` bump).
+`cubes.updated_at` bump) · `0015` `cards.tcgplayer_product_id`
+(**production must have it before the code deploys**: `browseColumns` selects
+it and nearly every card query spreads `browseColumns`, so deploying first
+fails `/cards`, cube pages and the editor with "column does not exist", not
+just the buy link; a Preview pointed at production needs it too).
 
 Migrations are applied **per environment and by hand** — see [environments.md](environments.md).
 A migration in a merged branch is not live until production is migrated.
@@ -50,7 +55,10 @@ A migration in a merged branch is not live until production is migrated.
 `0001`'s suffix-stripping rule is superseded by `0003`, and `0003` by the
 recompute SQL every sync runs; what a `base_id` rule change edits is in
 [printings.md](printings.md). Adding a column to a populated table means
-add-nullable → backfill → set-not-null, never `ADD COLUMN NOT NULL`.
+add-nullable → backfill → set-not-null, never `ADD COLUMN NOT NULL`. A column
+where null is a real value stops at the first step: `tcgplayer_product_id` is
+null for "no product, search instead", and is filled by the card sync rather
+than backfilled in SQL ([card-data.md](card-data.md)).
 
 ## Writing queries
 

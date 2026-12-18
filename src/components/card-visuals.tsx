@@ -246,7 +246,7 @@ export function CardDetail({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const treatment = printingTreatment(card);
-  const buyUrl = tcgplayerBuyUrl(cardPageName(card));
+  const buyUrl = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: cardPageName(card) });
 
   useEffect(() => {
     closeRef.current?.focus();

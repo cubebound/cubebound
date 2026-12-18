@@ -55,6 +55,10 @@ export const cards = pgTable(
     artist: text("artist"),
     imageFull: text("image_full"),
     imageThumb: text("image_thumb"),
+    // The TCGplayer product the "Buy on TCGplayer" link targets: this printing's
+    // own, else its base_id printing's. Written only by the card sync's tcgcsv
+    // pass (docs/card-data.md); null means the link falls back to a search.
+    tcgplayerProductId: integer("tcgplayer_product_id"),
     data: jsonb("data"), // raw API payload for forward-compat
     updatedAt: timestamp("updated_at", { withTimezone: true }),
   },

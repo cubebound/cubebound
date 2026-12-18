@@ -104,6 +104,10 @@ export const browseColumns = {
   artist: cards.artist,
   imageFull: cards.imageFull,
   imageThumb: cards.imageThumb,
+  // Where the detail box's "Buy on TCGplayer" link goes. Riding along here is
+  // what keeps that link free of any extra read: every surface that opens the
+  // box already holds a BrowseCard. See docs/card-browser.md.
+  tcgplayerProductId: cards.tcgplayerProductId,
 };
 
 export type BrowseCard = {

@@ -371,10 +371,10 @@ that this was the owner's call, is in the tips bullet of
   code makes the feature disappear silently and the build is the one place that
   can notice.
 - **The link is an Impact tracking link that deep-links to a TCGplayer
-  search.** TCGplayer's programme runs through Impact, whose "Create a link"
+  product page, or a search when there is no product.** TCGplayer's programme runs through Impact, whose "Create a link"
   gives a short link `https://partner.tcgplayer.com/<code>`; the variable holds
   that code, the part after the slash. The helper builds
-  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer search URL>`, and
+  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer URL>`, and
   Impact records the click and redirects to the `u` destination with
   `irclickid`, `irpid` and `utm_*` appended, as verified by following the
   redirect on 17 December 2026. **Do not link to a landed URL carrying an
@@ -384,25 +384,37 @@ that this was the owner's call, is in the tips bullet of
   parameter. Everything format-specific is the constants in `buy-links.ts`,
   which `check:buy-link` reads rather than restating, so a format change is one
   edit the check follows.
-- **It searches by the card's display name, `cardPageName`, so every printing
-  links to the same search.** No TCGplayer product id exists in our data: the
-  Riot gallery feed carries none, and only the retired Riftcodex promo rows
-  ever had one. Linking to a product would need a checked-in map or a new
-  column, and a column is a migration, which the roadmap parks. If it is ever
-  added, target the printing the box shows, fall back through `base_id`, and
-  never land on a retired promo.
+- **It opens the product page of the printing the box shows, like Cube
+  Cobra's, by the owner's decision on 17 December 2026.** The id is
+  `cards.tcgplayer_product_id`, which rides in `browseColumns` so the link
+  costs no read. So it is the exact printing in a cube, and the representative
+  printing on `/cards` and in a card page's pairing rows; an alt-art printing
+  links to its own product. The sync writes the column, choosing the printing's
+  own product or else its `base_id` printing's, never a retired promo's (see
+  "TCGplayer product ids" in [card-data.md](card-data.md)). The Riot gallery
+  feed carries no product id, which is why it comes from a second source at
+  all.
+- **With no product id it searches Riftbound for the card's display name,
+  `cardPageName`.** Null is a real value, not a gap to backfill: a printing
+  TCGplayer has not listed yet, or whose name the sync refused to match, gets a
+  search rather than a guessed product. The search is scoped to the Riftbound
+  product line so another game's card of the same name cannot come first. An
+  id that is not a positive whole number is treated as null.
 - **`rel="sponsored noopener noreferrer"`, matching the Ko-fi links.**
   `sponsored` marks it as paid for search engines. Impact credits the click in
   its own redirect, not from the referrer, so nothing needs the referring
   origin and the link sends none. It opens in a new tab because in the editor
   the staged edits live in this one.
-- **The helper takes card text and the code, nothing else**, so no cube, user or
-  page can reach the URL however a caller is placed, and it costs no read:
+- **The helper takes the card's name and product id and the code, nothing
+  else**, so no cube, user or page can reach the URL however a caller is
+  placed (the product id belongs to the printing, not the page), and it costs no read:
   everything comes from the `BrowseCard` the box already holds.
 - **`check:buy-link` renders the real `CardDetail`** with the variable set and
   unset, because the box sits behind client state and no HTML check against
   the dev server can see it. On both the helper's URL and the rendered href it
   asserts the tracking host, the code as the only path segment, `u` as the only
-  parameter, and a destination that is TCGplayer search with only `q`, equal to
-  `cardPageName`. A malformed code must yield no link. It also fails if any file in `src/` other than
+  parameter, and a destination that is the product page for a valid id, or the
+  Riftbound search with only `q`, equal to `cardPageName`, for a null or invalid
+  one. A malformed code must yield no link. It also tests the sync's product
+  matcher against literal tcgcsv shapes, with no network. It also fails if any file in `src/` other than
   `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.
