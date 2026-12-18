@@ -116,10 +116,10 @@ try {
       effect: { richText: { body: "<p>[Ganking]</p>" } },
     }),
     // Corrections: wrong domain and missing type, both applied while the feed still says `from`.
-    feedCard({ id: "rad-067-167", name: "Clocktower Guardian", cardType: { type: [lbl("Unit")] }, domain: { values: [lbl("Fury")] } }),
+    feedCard({ id: "rad-059-167", name: "Supernova", cardType: { type: [lbl("Spell")] }, domain: { values: [lbl("Order")] } }),
     feedCard({ id: "rad-006-167", name: "Scorched Earth", domain: { values: [] } }),
     // ... and not once Riot has fixed it.
-    feedCard({ id: "rad-001-167", name: "Amateur Demolitionist", cardType: { type: [lbl("Unit")] }, domain: { values: [lbl("Fury")] } }),
+    feedCard({ id: "rad-062-167", name: "Gravity Field", cardType: { type: [lbl("Spell")] }, domain: { values: [lbl("Mind")] } }),
     feedCard({ id: "rad-999-167", name: "No Type Yet", domain: { values: [lbl("Calm")] } }),
   ];
   const mapped = mapGalleryCards(feed, new Date(0));
@@ -131,10 +131,10 @@ try {
   expect(row("OGS-017")?.name === "Dark Child" && row("OGS-017")?.champion === "Annie", `a starter legend keeps its title, got "${row("OGS-017")?.name}"`);
   expect(row("SFD-161")?.might === null, "gear's equip bonus must not be stored as might");
   expect(row("SFD-161")?.rulesText === "[Equip] :rb_energy_1:\n[Ganking]", `equipment effect text should follow the ability, got ${JSON.stringify(row("SFD-161")?.rulesText)}`);
-  expect(JSON.stringify(row("RAD-067")?.domains) === '["Mind"]', "a domain correction applies while the feed still says the wrong value");
+  expect(JSON.stringify(row("RAD-059")?.domains) === '["Mind"]', "a domain correction applies while the feed still says the wrong value");
   expect(row("RAD-006")?.type === "Spell" && JSON.stringify(row("RAD-006")?.domains) === '["Fury"]', "a missing type and domain are filled from the corrections");
   expect(
-    JSON.stringify(row("RAD-001")?.domains) === '["Fury"]' && mapped.notes.some((n) => n.includes("RAD-001") && n.includes("can be deleted")),
+    JSON.stringify(row("RAD-062")?.domains) === '["Mind"]' && mapped.notes.some((n) => n.includes("RAD-062") && n.includes("can be deleted")),
     "a correction Riot has caught up with is reported as deletable",
   );
   expect(!byId.has("RAD-999") && mapped.deliveredIds.has("RAD-999"), "an untyped card is skipped but still counted as delivered");

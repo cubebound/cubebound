@@ -114,6 +114,10 @@ export function galleryCardId(rawId: string): string | null {
  * Spell: …"). Alt-art and overnumbered printings of these cards were already
  * right and need nothing.
  *
+ * Riot caught up on 13 of the wrong domains and the Sky Cruiser spelling by
+ * 17 December 2026, and those entries were deleted when the sync said so.
+ * Delete each remaining one the same way, on the sync's own word.
+ *
  * A wrong domain is not cosmetic here. Drafts replay against live card data and
  * the bots pick by domain, so a domain that changes under an active draft can
  * break its replay. Storing the right value from the first sync means Riot's
@@ -131,19 +135,10 @@ interface Correction {
 }
 
 export const CORRECTIONS: Correction[] = [
-  // Riot's spelling; the printed card reads "Sky Cruiser", as Riftcodex had it.
-  { id: "ven-060-166", name: "Sky Cruiser", title: { from: "Sky Crusier", to: "Sky Cruiser" } },
-
-  { id: "rad-001-167", name: "Amateur Demolitionist", domains: { from: ["Chaos"], to: ["Fury"] } },
   { id: "rad-003-167", name: "Bilgewater Tracker", domains: { from: ["Body"], to: ["Fury"] } },
-  { id: "rad-004-167", name: "Brawl", domains: { from: ["Chaos"], to: ["Fury"] } },
   { id: "rad-006-167", name: "Scorched Earth", type: { from: null, to: "Spell" }, domains: { from: [], to: ["Fury"] } },
   { id: "rad-009-167", name: "Antagonistic Apparatus", type: { from: null, to: "Unit" }, domains: { from: [], to: ["Fury"] } },
-  { id: "rad-012-167", name: "Runeblade Anvil", domains: { from: ["Chaos"], to: ["Fury"] } },
-  { id: "rad-016-167", name: "Coalesced Energy", domains: { from: ["Mind"], to: ["Fury"] } },
-  { id: "rad-017-167", name: "Detonation Amplifier", domains: { from: ["Chaos"], to: ["Fury"] } },
   { id: "rad-022-167", name: "Whirling Twirligig", type: { from: null, to: "Gear" }, domains: { from: [], to: ["Fury"] } },
-  { id: "rad-024-167", name: "Blossoming Dreamroot", domains: { from: ["Chaos"], to: ["Calm"] } },
   { id: "rad-026-167", name: "Entrenched Boar", type: { from: null, to: "Unit" }, domains: { from: [], to: ["Calm"] } },
   { id: "rad-034-167", name: "Hunker Down", type: { from: null, to: "Spell" } },
   { id: "rad-041-167", name: "Hush", type: { from: null, to: "Spell" }, domains: { from: [], to: ["Calm"] } },
@@ -151,16 +146,8 @@ export const CORRECTIONS: Correction[] = [
   { id: "rad-049-167", name: "Industrious Mechsmith", type: { from: null, to: "Unit" }, domains: { from: [], to: ["Mind"] } },
   { id: "rad-059-167", name: "Supernova", domains: { from: ["Order"], to: ["Mind"] } },
   { id: "rad-062-167", name: "Gravity Field", domains: { from: ["Calm"], to: ["Mind"] } },
-  { id: "rad-067-167", name: "Clocktower Guardian", domains: { from: ["Fury"], to: ["Mind"] } },
   { id: "rad-071-167", name: "Nazuman Ntofo", domains: { from: ["Order"], to: ["Body"] } },
-  { id: "rad-073-167", name: "Pillaged Armory", domains: { from: ["Calm"], to: ["Body"] } },
-  { id: "rad-081-167", name: "Elnuk Herd", domains: { from: ["Fury"], to: ["Body"] } },
-  { id: "rad-093-167", name: "Disposal Expert", domains: { from: ["Fury"], to: ["Chaos"] } },
-  { id: "rad-102-167", name: "Demon Shade", domains: { from: ["Fury"], to: ["Chaos"] } },
   { id: "rad-104-167", name: "Pitiless Stalker", type: { from: null, to: "Unit" }, domains: { from: [], to: ["Chaos"] } },
-  { id: "rad-106-167", name: "The Good Stuff", domains: { from: ["Body"], to: ["Chaos"] } },
-  { id: "rad-108-167", name: "Bushwhack Trap", domains: { from: ["Fury"], to: ["Chaos"] } },
-  { id: "rad-111-167", name: "Mechanical Bandit", domains: { from: ["Fury"], to: ["Chaos"] } },
   { id: "rad-121-167", name: "One-Two Punch", type: { from: null, to: "Spell" }, domains: { from: [], to: ["Order"] } },
   { id: "rad-123-167", name: "Protector's Shield", type: { from: null, to: "Gear" }, domains: { from: [], to: ["Order"] } },
   { id: "rad-124-167", name: "Burn Away", domains: { from: ["Body"], to: ["Order"] } },

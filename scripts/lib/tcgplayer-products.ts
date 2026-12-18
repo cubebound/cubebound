@@ -23,7 +23,7 @@ export const TCGCSV_RIFTBOUND_CATEGORY = 89;
  * (https://tcgcsv.com/docs). Never call it at render time: the data lives in
  * our own table.
  */
-export const TCGCSV_USER_AGENT = "RiftboundCubeSync/1.0";
+export const TCGCSV_USER_AGENT = "Cubebound/1.0.0";
 const TCGCSV_PAUSE_MS = 100;
 
 export interface TcgGroup {
