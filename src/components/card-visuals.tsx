@@ -12,7 +12,7 @@ import { printingTreatment } from "@/lib/card-ids";
 import { domainDot } from "@/lib/domain-columns";
 import { aspectRatio, DOMAIN_COLORS, isLandscape, titleCase, totalPips } from "@/lib/riftbound";
 import { parseRulesText, type RulesSymbol } from "@/lib/rules-text";
-import { cardGrid, help, link } from "@/lib/ui";
+import { cardGrid, link } from "@/lib/ui";
 
 /* Shared between the card browser and the cube editor.
    Card images come straight from the source CDN — we deliberately do not proxy
@@ -440,7 +440,9 @@ export function CardDetail({
                   `noreferrer` matches the Ko-fi links: the affiliate network
                   credits the click in its own redirect, not from the referrer.
                   A new tab, because in the editor staged edits live in this
-                  one. See docs/card-browser.md. */}
+                  one. No disclosure line beside it: the owner's call on 17
+                  December 2026, recorded with its tradeoff in
+                  docs/card-browser.md. */}
               <a
                 href={buyUrl}
                 target="_blank"
@@ -449,10 +451,6 @@ export function CardDetail({
               >
                 Buy on TCGplayer
               </a>
-              <p className={`${help} mt-1`}>
-                Affiliate link: cubebound.gg may earn a commission if you buy
-                through it, at no extra cost to you.
-              </p>
             </div>
           )}
         </div>

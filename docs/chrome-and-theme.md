@@ -180,8 +180,8 @@ sign-in methods, and nothing else yet; see [auth.md](auth.md).
   decided on 13 December 2026 that it sits in the card detail box on every
   surface that has one, public cube pages and the editor included. It is a
   different kind of ask: it is about the card the visitor chose to open, one
-  click deep rather than on the page, and its disclosure names it as the
-  site's, not the cube owner's. How it works is in
+  click deep rather than on the page, and it sits in the site's own box
+  rather than in the cube owner's content. How it works is in
   [card-browser.md](card-browser.md).
 - `not-found.tsx` covers unknown URLs *and* every `notFound()` call, so a
   private cube and a cube that never existed look identical — the 404 must not

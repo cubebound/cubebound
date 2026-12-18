@@ -156,7 +156,9 @@ written here, with its date.
     "which may include advertising". The owner also chose the placement,
     public cube pages and the editor included, knowingly departing from the
     tips bar in [chrome-and-theme.md](chrome-and-theme.md), and approved a
-    Production build failing without the affiliate code. See "Buying a card from the detail box" in
+    Production build failing without the affiliate code. On 17 December 2026
+    the owner also chose to show no on-screen affiliate disclosure, after
+    being told the programme-terms risk. See "Buying a card from the detail box" in
     [card-browser.md](card-browser.md). No migration, but
     **`NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID` must be set in Vercel's Production
     environment before deploying, or the build fails.**

@@ -6,8 +6,7 @@
  *
  * Every way this breaks is quiet. An untagged link still works, it just earns
  * nothing; a link moved into one caller's `footer` vanishes from the others
- * without an error; and a link without its disclosure breaks the affiliate
- * programme's terms while looking fine. `CardDetail` is never server-rendered
+ * without an error. `CardDetail` is never server-rendered
  * (it sits behind client state), so no HTML check against the dev server can
  * see it. This renders it to static markup instead, the way
  * `check:primer-safety` renders the primer, and needs nothing running.
@@ -131,10 +130,6 @@ function linkProblems(href: string): string[] {
       expect(rel.split(/\s+/).includes(token), `the link's rel must include ${token}, got "${rel}"`);
     }
   }
-  expect(
-    /Affiliate link:/.test(html) && /commission/.test(html),
-    "CardDetail shows the link without its affiliate disclosure",
-  );
 }
 
 // ---- and with it unset ---------------------------------------------------
@@ -142,12 +137,11 @@ function linkProblems(href: string): string[] {
   delete process.env[ENV];
   const html = render();
   expect(!/tcgplayer/i.test(html), "with no affiliate id, CardDetail must render no TCGplayer link");
-  expect(!/Affiliate link:/.test(html), "with no affiliate id, the disclosure must not render either");
 }
 
 // ---- nobody builds a TCGplayer link by hand -------------------------------
 // The guarantee above holds only while every buy link comes from the helper.
-// A hand-typed one elsewhere could skip the id or the disclosure unnoticed.
+// A hand-typed one elsewhere could skip the affiliate code unnoticed.
 {
   const files = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

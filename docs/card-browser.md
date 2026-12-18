@@ -337,8 +337,7 @@ nothing and sends no request.
 
 ## Buying a card from the detail box
 
-`CardDetail` ends with "Buy on TCGplayer" and a one-line affiliate disclosure,
-built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`. Where it may appear, and
+`CardDetail` ends with a "Buy on TCGplayer" link, built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`. Where it may appear, and
 that this was the owner's call, is in the tips bullet of
 [chrome-and-theme.md](chrome-and-theme.md); how it works is here.
 
@@ -351,11 +350,23 @@ that this was the owner's call, is in the tips bullet of
   `?mode=browse`) and keeps it off everything that does not (hover previews,
   draft screens, the end screen, home, Explore, profiles). A link moved into
   one caller's footer would vanish from the others without an error.
-- **No affiliate code means no link and no disclosure, not an untagged link.**
+- **The box shows no affiliate disclosure beside the link, by the owner's
+  decision on 17 December 2026.** It shipped with a line under the link
+  ("Affiliate link: cubebound.gg may earn a commission..."), which the owner
+  removed because no other site displays one so prominently. The owner was
+  told the cost first: TCGplayer's partner guidelines (seen only as a search
+  snippet, the page itself answering 403) say the partnership "must be
+  disclosed in an unavoidable way", and FTC guidance expects a disclosure near
+  the link, so the realistic risk is removal from the programme and withheld
+  commissions. A small inline "Affiliate link" tag and "(affiliate)" in the
+  link text were both offered and declined. `/privacy` still describes the
+  link and TCGplayer. Do not restore a disclosure, or remove the `/privacy`
+  description, without the owner asking.
+- **No affiliate code means no link, not an untagged link.**
   The code is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
   since it sits in every href, and inlined at build, so changing it needs a
   redeploy. Unset is the intended state for dev, CI and previews. An untagged
-  link would be unpaid promotion that still owed the disclosure. **A Vercel
+  link would be unpaid promotion. **A Vercel
   Production build without it fails in `next.config.ts`**, because a missing
   code makes the feature disappear silently and the build is the one place that
   can notice.

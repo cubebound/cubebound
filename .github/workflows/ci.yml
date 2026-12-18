@@ -73,7 +73,7 @@ jobs:
         run: npm run check:primer-safety
 
       # Renders the real card detail box and fails if its TCGplayer link is
-      # missing, untagged or undisclosed. Every one of those fails silently in
+      # missing, untagged or malformed. Every one of those fails silently in
       # production, and the box is never server-rendered, so nothing else sees
       # it. Pure, like the primer check.
       - name: Check buy link

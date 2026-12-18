@@ -64,7 +64,7 @@ export default function PrivacyPolicy() {
         </p>
         <p className="mt-3 font-medium text-ink">
           We do not sell your data or use tracking or advertising cookies.
-          The only advertising is a labelled affiliate link to buy a card on
+          The only advertising is an affiliate link to buy a card on
           TCGplayer, described below.
         </p>
 
