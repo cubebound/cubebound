@@ -1,0 +1,280 @@
+/**
+ * Renders the real card detail box and fails if its "Buy on TCGplayer" link is
+ * missing, has lost the affiliate code, or goes anywhere but the card's
+ * product page (or, with no product id, a Riftbound search). Also pins the
+ * tcgcsv matcher the card sync uses to find those product ids.
+ *
+ *   npm run check:buy-link
+ *
+ * Every way this breaks is quiet. An untagged link still works, it just earns
+ * nothing; a link moved into one caller's `footer` vanishes from the others
+ * without an error. `CardDetail` is never server-rendered
+ * (it sits behind client state), so no HTML check against the dev server can
+ * see it. This renders it to static markup instead, the way
+ * `check:primer-safety` renders the primer, and needs nothing running.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import type { BrowseCard } from "../src/db/queries/cards";
+import { CardDetail } from "../src/components/card-visuals";
+import {
+  TCGPLAYER_AFFILIATE_HOST,
+  TCGPLAYER_DESTINATION_PARAM,
+  TCGPLAYER_PRODUCT_URL,
+  TCGPLAYER_SEARCH_URL,
+  tcgplayerBuyUrl,
+} from "../src/lib/buy-links";
+import { cardPageName } from "../src/lib/card-popularity";
+import {
+  comparableName,
+  matchProducts,
+  targetProducts,
+  tcgplayerCardId,
+  type TcgProduct,
+} from "./lib/tcgplayer-products";
+
+const failures: string[] = [];
+const expect = (ok: boolean, message: string) => {
+  if (!ok) failures.push(message);
+};
+
+const AFFILIATE_ID = "CheckBuyLink1";
+const ENV = "NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID";
+const PRODUCT_ID = 663438;
+
+// A legend, because a legend is the case where the display name differs most
+// from the `name` column: the champion lives in its own column.
+const card: BrowseCard = {
+  id: "CHK-001",
+  baseId: "CHK-001",
+  name: "Battle Mistress",
+  setCode: "CHK",
+  collectorNo: "1",
+  rarity: "Rare",
+  type: "Legend",
+  supertype: null,
+  champion: "Sivir",
+  domains: ["Fury", "Order"],
+  energyCost: null,
+  powerCost: null,
+  might: null,
+  rulesText: null,
+  tags: [],
+  artist: null,
+  imageFull: null,
+  imageThumb: null,
+  tcgplayerProductId: PRODUCT_ID,
+  printingCount: 1,
+};
+const unlisted: BrowseCard = { ...card, tcgplayerProductId: null };
+
+const render = (shown: BrowseCard) =>
+  renderToStaticMarkup(createElement(CardDetail, { card: shown, onClose: () => {} }));
+const decode = (html: string) => html.replace(/&amp;/g, "&");
+
+// ---- the link's shape ---------------------------------------------------
+/**
+ * Every assertion about one link, shared by the helper and the rendered
+ * anchor: the tracking host with the code as its only path segment, a
+ * destination and nothing else, and that destination exactly what is
+ * expected. "Nothing else" is the leak guard: no cube, user or page can ride
+ * along, so a private cube's box leaks nothing.
+ */
+function linkProblems(href: string, expected: { productId: number } | { search: string }): string[] {
+  const problems: string[] = [];
+  const url = new URL(href);
+  if (url.origin !== new URL(TCGPLAYER_AFFILIATE_HOST).origin) {
+    problems.push(`the link does not go through the affiliate tracking host: ${href}`);
+  }
+  if (url.pathname !== `/${AFFILIATE_ID}`) {
+    problems.push(`the link does not carry the affiliate code ${AFFILIATE_ID} as its path: ${href}`);
+  }
+  const keys = [...url.searchParams.keys()];
+  if (JSON.stringify(keys) !== JSON.stringify([TCGPLAYER_DESTINATION_PARAM])) {
+    problems.push(`the link carries unexpected parameters: ${keys.join(", ")}`);
+  }
+  const destination = url.searchParams.get(TCGPLAYER_DESTINATION_PARAM);
+  if (!destination) return [...problems, `the link has no ${TCGPLAYER_DESTINATION_PARAM}= destination`];
+  if ("productId" in expected) {
+    if (destination !== `${TCGPLAYER_PRODUCT_URL}${expected.productId}`) {
+      problems.push(`the link should open product ${expected.productId} and nothing else, got ${destination}`);
+    }
+    return problems;
+  }
+  const landing = new URL(destination);
+  if (`${landing.origin}${landing.pathname}` !== TCGPLAYER_SEARCH_URL) {
+    problems.push(`the link lands somewhere other than TCGplayer's Riftbound search: ${destination}`);
+  }
+  if (landing.searchParams.get("q") !== expected.search) {
+    problems.push(`the link searches for "${landing.searchParams.get("q")}", not "${expected.search}"`);
+  }
+  if ([...landing.searchParams.keys()].join() !== "q") {
+    problems.push(`the search carries more than the query: ${destination}`);
+  }
+  return problems;
+}
+
+const name = cardPageName(card);
+{
+  expect(
+    tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, null) === null,
+    "no affiliate code must mean no link, not an untagged one",
+  );
+  expect(
+    tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, "../evil?x=") === null,
+    "a malformed affiliate code must mean no link, not a path it can rewrite",
+  );
+  expect(tcgplayerBuyUrl({ productId: null, name: "  " }, AFFILIATE_ID) === null, "no id and no name must mean no link");
+
+  const product = tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, AFFILIATE_ID);
+  expect(product !== null, "the helper returned no link for a product id");
+  if (product) for (const p of linkProblems(product, { productId: PRODUCT_ID })) expect(false, p);
+
+  // No id, or one that is not a positive whole number, searches rather than
+  // building a broken product path.
+  for (const productId of [null, 0, -5, 1.5, Number.NaN]) {
+    const built = tcgplayerBuyUrl({ productId, name }, AFFILIATE_ID);
+    expect(built !== null, `no link for product id ${productId}`);
+    if (built) for (const p of linkProblems(built, { search: name })) expect(false, `id ${productId}: ${p}`);
+  }
+}
+
+// ---- the real component, with the code set -------------------------------
+{
+  process.env[ENV] = AFFILIATE_ID;
+  for (const [shown, expected] of [
+    [card, { productId: PRODUCT_ID }],
+    [unlisted, { search: name }],
+  ] as const) {
+    const html = render(shown);
+    const anchor = /<a[^>]*href="([^"]*tcgplayer[^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
+    expect(anchor !== null, "CardDetail renders no TCGplayer link with the affiliate code set");
+    if (!anchor) continue;
+    for (const p of linkProblems(decode(anchor[1]), expected)) expect(false, `CardDetail: ${p}`);
+    expect(/Buy on TCGplayer/.test(anchor[2]), `the link reads "${anchor[2]}", not "Buy on TCGplayer"`);
+    expect(/target="_blank"/.test(anchor[0]), "the link must open in a new tab (editor work lives in this one)");
+    const rel = (/rel="([^"]*)"/.exec(anchor[0])?.[1] ?? "").split(/\s+/);
+    for (const token of ["sponsored", "noopener", "noreferrer"]) {
+      expect(rel.includes(token), `the link's rel must include ${token}, got "${rel.join(" ")}"`);
+    }
+  }
+}
+
+// ---- and with it unset ---------------------------------------------------
+{
+  delete process.env[ENV];
+  expect(!/tcgplayer/i.test(render(card)), "with no affiliate code, CardDetail must render no TCGplayer link");
+}
+
+// ---- matching tcgcsv products to our printings ---------------------------
+// Literal tcgcsv shapes, so a change to the matcher is caught in CI without
+// the network. A key that never matches fails quietly (every link becomes a
+// search), which is why each kind of collector number is pinned here.
+{
+  const ids: [string, string, string | null][] = [
+    ["VEN", "150/166", "VEN-150"],
+    ["OGN", "030a/298", "OGN-030a"],
+    ["OGN", "089a/298", "OGN-089a"],
+    ["OGN", "301*/298", "OGN-301-star"],
+    ["OGN", "301/298", "OGN-301"],
+    ["VEN", "168/166", "VEN-168"],
+    ["OGN", "7/298", "OGN-007"],
+    ["VEN", "SP3/006", "VEN-SP3"],
+    ["VEN", "R04", "VEN-R04"],
+    ["VEN", "R04a", "VEN-R04a"],
+    ["VEN", "T05 // T06", null],
+    ["VEN", "", null],
+  ];
+  for (const [set, number, want] of ids) {
+    const got = tcgplayerCardId(set, number);
+    expect(got === want, `tcgplayerCardId(${set}, "${number}") is ${got}, expected ${want}`);
+  }
+  expect(tcgplayerCardId("OGN", undefined) === null, "a product with no Number (sealed) must match nothing");
+
+  const names: [string, string][] = [
+    ["Acceleration Gate (Alternate Art)", "Acceleration Gate"],
+    ["Mind Rune (A)", "Mind Rune"],
+    ["Sivir, Battle Mistress (Metal) (Best Of)", "Sivir, Battle Mistress"],
+    ["Jinx, Loose Cannon (Signature)", "Jinx, Loose Cannon"],
+    ["Ride The Wind", "Ride the Wind"],
+    ["Kai\u2019Sa, Survivor (Overnumbered)", "Kai'Sa, Survivor"],
+  ];
+  for (const [theirs, ours] of names) {
+    expect(
+      comparableName(theirs) === comparableName(ours),
+      `"${theirs}" should compare equal to "${ours}"`,
+    );
+  }
+
+  const product = (productId: number, productName: string, number?: string): TcgProduct => ({
+    productId,
+    name: productName,
+    extendedData: number ? [{ name: "Number", value: number }] : [],
+  });
+  const rows = [
+    { id: "VEN-150", baseId: "VEN-150", displayName: "Acceleration Gate" },
+    { id: "VEN-150a", baseId: "VEN-150", displayName: "Acceleration Gate" },
+    { id: "VEN-151", baseId: "VEN-151", displayName: "Lonely Card" },
+    { id: "OGN-288", baseId: "OGN-288", displayName: "Real Battlefield" },
+    { id: "OPP-001", baseId: "VEN-150", displayName: "Acceleration Gate" },
+    { id: "OPP-002", baseId: "OPP-002", displayName: "Promo Only" },
+  ];
+  const { exact, rejected } = matchProducts(
+    [
+      { setCode: "VEN", product: product(707605, "Acceleration Gate", "150/166") },
+      { setCode: "VEN", product: product(900001, "Booster Box") },
+      // An oversized battlefield under an Origins number must not land on
+      // Origins' card of that number: the name check refuses it.
+      { setCode: "OGN", product: product(900002, "Startipped Peak (Oversized)", "288/298") },
+    ],
+    rows,
+  );
+  expect(exact.get("VEN-150") === 707605, "VEN-150 should match product 707605 exactly");
+  expect(!exact.has("OGN-288"), "a product whose name disagrees must not match");
+  expect(rejected.some((r) => r.cardId === "OGN-288"), "the refused match should be reported");
+  const target = targetProducts(rows, exact);
+  expect(target.get("VEN-150a") === 707605, "a printing with no product should fall back to its base_id's");
+  expect(target.get("OPP-001") === 707605, "a retired promo reaches a product only through base_id");
+  expect(!target.has("VEN-151") && !target.has("OPP-002"), "no match and no base match must mean no id");
+
+  const twice = matchProducts(
+    [
+      { setCode: "VEN", product: product(1, "Acceleration Gate", "150/166") },
+      { setCode: "VEN", product: product(2, "Acceleration Gate", "150/166") },
+    ],
+    rows,
+  );
+  expect(!twice.exact.has("VEN-150"), "two products claiming one card must match neither, not pick one");
+}
+
+// ---- nobody builds a TCGplayer link by hand -------------------------------
+// The guarantee above holds only while every buy link comes from the helper.
+// A hand-typed one elsewhere could skip the affiliate code unnoticed.
+{
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return files(path);
+      return /\.(ts|tsx)$/.test(entry.name) ? [path] : [];
+    });
+  for (const file of files("src")) {
+    if (file === "src/lib/buy-links.ts") continue;
+    const source = readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(
+      !/tcgplayer\.com/i.test(source),
+      `${file} links to TCGplayer directly: build buy links with src/lib/buy-links.ts, ` +
+        `which adds the affiliate id (see docs/card-browser.md)`,
+    );
+  }
+}
+
+if (failures.length > 0) {
+  console.error("buy-link check FAILED:");
+  for (const failure of failures) console.error(` - ${failure}`);
+  process.exit(1);
+}
+console.log("buy-link check passed");

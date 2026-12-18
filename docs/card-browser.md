@@ -190,8 +190,9 @@ only how those numbers reach a page.
 
 - **A client component receives a label, never a number.** `CardDetail` takes an
   optional `CardPopularityView` — one formatted string ("In 34% of cubes") and a
-  href — and renders it as a bordered block at the very bottom, **below** the
-  caller's `footer`: in the editor the Section picker and the remove buttons are
+  href — and renders it as a bordered block **below** the caller's `footer`,
+  with only the buy link (see "Buying a card from the detail box") under it:
+  in the editor the Section picker and the remove buttons are
   why the box was opened, and outside it the Add control below is, and the
   statistics are context. Nothing on
   the browser side divides, rounds or decides a threshold, so the
@@ -333,3 +334,87 @@ nothing and sends no request.
   new one: ownership, suspension, the token refusal, the default section and the
   change log all apply unchanged. Every call in the component catches a rejected
   promise, per the root rule.
+
+## Buying a card from the detail box
+
+`CardDetail` ends with a "Buy on TCGplayer" link, built by `tcgplayerBuyUrl` in `src/lib/buy-links.ts`. Where it may appear, and
+that this was the owner's call, is in the tips bullet of
+[chrome-and-theme.md](chrome-and-theme.md); how it works is here.
+
+- **The link is the last block in the box, rendered by `CardDetail` itself and
+  never passed in through a caller's `footer`.** Order is the caller's
+  controls, then the popularity block, then the link: buying is the least
+  central reason anyone opened the box. Living in the component is what puts it
+  on every surface that opens one (the `/cards` box, a card page's pairing
+  rows, a public cube's text and visual views, the editor's cube tabs and
+  `?mode=browse`) and keeps it off everything that does not (hover previews,
+  draft screens, the end screen, home, Explore, profiles). A link moved into
+  one caller's footer would vanish from the others without an error.
+- **The box shows no affiliate disclosure beside the link, by the owner's
+  decision on 17 December 2026.** It shipped with a line under the link
+  ("Affiliate link: cubebound.gg may earn a commission..."), which the owner
+  removed because no other site displays one so prominently. The owner was
+  told the cost first: TCGplayer's partner guidelines (seen only as a search
+  snippet, the page itself answering 403) say the partnership "must be
+  disclosed in an unavoidable way", and FTC guidance expects a disclosure near
+  the link, so the realistic risk is removal from the programme and withheld
+  commissions. A small inline "Affiliate link" tag and "(affiliate)" in the
+  link text were both offered and declined. `/privacy` still describes the
+  link and TCGplayer. Do not restore a disclosure, or remove the `/privacy`
+  description, without the owner asking.
+- **No affiliate code means no link, not an untagged link.**
+  The code is `NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID`, which is public by nature
+  since it sits in every href, and inlined at build, so changing it needs a
+  redeploy. Unset is the intended state for dev, CI and previews. An untagged
+  link would be unpaid promotion. **A Vercel
+  Production build without it fails in `next.config.ts`**, because a missing
+  code makes the feature disappear silently and the build is the one place that
+  can notice.
+- **The link is an Impact tracking link that deep-links to a TCGplayer
+  product page, or a search when there is no product.** TCGplayer's programme runs through Impact, whose "Create a link"
+  gives a short link `https://partner.tcgplayer.com/<code>`; the variable holds
+  that code, the part after the slash. The helper builds
+  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer URL>`, and
+  Impact records the click and redirects to the `u` destination with
+  `irclickid`, `irpid` and `utm_*` appended, as verified by following the
+  redirect on 17 December 2026. **Do not link to a landed URL carrying an
+  `irclickid` instead**: that id is minted per click, so a pasted one credits
+  every visitor to a single stale click. A code that is not letters and digits
+  is treated as unset, so the variable can never rewrite the path or add a
+  parameter. Everything format-specific is the constants in `buy-links.ts`,
+  which `check:buy-link` reads rather than restating, so a format change is one
+  edit the check follows.
+- **It opens the product page of the printing the box shows, like Cube
+  Cobra's, by the owner's decision on 17 December 2026.** The id is
+  `cards.tcgplayer_product_id`, which rides in `browseColumns` so the link
+  costs no read. So it is the exact printing in a cube, and the representative
+  printing on `/cards` and in a card page's pairing rows; an alt-art printing
+  links to its own product. The sync writes the column, choosing the printing's
+  own product or else its `base_id` printing's, never a retired promo's (see
+  "TCGplayer product ids" in [card-data.md](card-data.md)). The Riot gallery
+  feed carries no product id, which is why it comes from a second source at
+  all.
+- **With no product id it searches Riftbound for the card's display name,
+  `cardPageName`.** Null is a real value, not a gap to backfill: a printing
+  TCGplayer has not listed yet, or whose name the sync refused to match, gets a
+  search rather than a guessed product. The search is scoped to the Riftbound
+  product line so another game's card of the same name cannot come first. An
+  id that is not a positive whole number is treated as null.
+- **`rel="sponsored noopener noreferrer"`, matching the Ko-fi links.**
+  `sponsored` marks it as paid for search engines. Impact credits the click in
+  its own redirect, not from the referrer, so nothing needs the referring
+  origin and the link sends none. It opens in a new tab because in the editor
+  the staged edits live in this one.
+- **The helper takes the card's name and product id and the code, nothing
+  else**, so no cube, user or page can reach the URL however a caller is
+  placed (the product id belongs to the printing, not the page), and it costs no read:
+  everything comes from the `BrowseCard` the box already holds.
+- **`check:buy-link` renders the real `CardDetail`** with the variable set and
+  unset, because the box sits behind client state and no HTML check against
+  the dev server can see it. On both the helper's URL and the rendered href it
+  asserts the tracking host, the code as the only path segment, `u` as the only
+  parameter, and a destination that is the product page for a valid id, or the
+  Riftbound search with only `q`, equal to `cardPageName`, for a null or invalid
+  one. A malformed code must yield no link. It also tests the sync's product
+  matcher against literal tcgcsv shapes, with no network. It also fails if any file in `src/` other than
+  `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.

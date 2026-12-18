@@ -115,6 +115,55 @@ produced; the floor turns that into a refusal. A set with no owner is skipped,
 since nothing is expected to deliver it. If a source really has dropped
 a card, `--allow-missing=<ids>` lets the run through.
 
+## TCGplayer product ids
+
+`cards.tcgplayer_product_id` is what the "Buy on TCGplayer" link opens
+([card-browser.md](card-browser.md)). Riot's feed carries no product id, so the
+sync fills it from **tcgcsv.com**, a free daily mirror of TCGplayer's official
+catalog API, in a second pass after the card writes and the `base_id`
+recompute. The matching is `scripts/lib/tcgplayer-products.ts`, pure so
+`check:buy-link` tests it in CI against literal tcgcsv shapes.
+
+- **tcgcsv owns one column and no set, so it is not a `CardSource`.** A set has
+  one owning source; this pass only ever writes `tcgplayer_product_id`, and the
+  upsert's explicit column list leaves that column out, so re-syncing a card
+  never clears its id.
+- **Matching is by collector number, then checked by name.** Riftbound is
+  tcgcsv category 89, and a group's `abbreviation` is our `set_code`. A
+  product's `Number` maps to our card id the way `galleryCardId` does (padded
+  digits, `a`/`b` kept, `*` as `-star`, `SP3`/`R04a` prefixes kept, the `/size`
+  dropped); a double-sided token number and a product with no number (sealed
+  product) are skipped. The product's name, trailing parentheticals stripped,
+  must then equal `cardPageName`. **A name mismatch is refused and printed,
+  never guessed**: it is what kept Origins: Proving Grounds' oversized
+  battlefields off Origins numbers, and it refused SFD-179 while TCGplayer
+  spelled it "Corinna" and Riot "Corina". So a refusal costs a search link, not
+  a link to the wrong product. Two products claiming one id give neither.
+- **The target is the printing's own exact match, else its `base_id`
+  printing's.** Retired promo sets are never fetched, so a promo reaches a
+  product only through `base_id`, which never points at a retired printing
+  ([printings.md](printings.md)); no link lands on a promo. Tokens are never
+  touched.
+- **The pass never writes null and re-points only on a different match.** An id
+  that stops matching (a renamed product, one tcgcsv drops) keeps its last
+  value rather than turning a working link into a search. Writes are one
+  batched `UPDATE` per 500 rows. Each run prints exact matches per set, every
+  offered printing with no exact match, each name-check refusal and each
+  re-point; `--dry-run` prints the same and writes nothing. A second run
+  straight after a first writes nothing.
+- **If tcgcsv is unreachable the card writes still land, no id changes, and the
+  run says why and exits 1.** The catalog is fetched before any write, and a
+  set it lists with no products counts as a failure, so ids are never written
+  from a partial catalog.
+- **tcgcsv blocks a request without a `Name/X.Y.Z` User-Agent** (we send
+  `RiftboundCubeSync/1.0`), asks for 100ms between requests, and updates once a
+  day. A sync makes a handful of requests. **Never call it at render time or
+  from CI**: the data lives in our table.
+- **The ids are synced per environment like the rest of the card data**, so a
+  fresh environment, or production after the column first arrives, links to
+  searches until `sync-cards` runs against it. `check:printings` guards the
+  result ([checks.md](checks.md)).
+
 ## Syncing, per environment
 
 ### Card data

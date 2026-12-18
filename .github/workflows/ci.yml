@@ -72,6 +72,13 @@ jobs:
       - name: Check primer safety
         run: npm run check:primer-safety
 
+      # Renders the real card detail box and fails if its TCGplayer link is
+      # missing, untagged or malformed. Every one of those fails silently in
+      # production, and the box is never server-rendered, so nothing else sees
+      # it. Pure, like the primer check.
+      - name: Check buy link
+        run: npm run check:buy-link
+
       # The draft engine is pure — seeded RNG, no database, no network — so the
       # one check that covers it belongs on every push rather than in the
       # manual gate.

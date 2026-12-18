@@ -6,6 +6,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { BrowseCard } from "@/db/queries/cards";
 import CardArt from "@/components/card-art";
 import { cardPageName, type CardPopularityView } from "@/lib/card-popularity";
+import { tcgplayerBuyUrl } from "@/lib/buy-links";
 import { cardFull, cardThumb } from "@/lib/card-images";
 import { printingTreatment } from "@/lib/card-ids";
 import { domainDot } from "@/lib/domain-columns";
@@ -245,6 +246,7 @@ export function CardDetail({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const treatment = printingTreatment(card);
+  const buyUrl = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: cardPageName(card) });
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -425,6 +427,30 @@ export function CardDetail({
                   Cards commonly cubed with {cardPageName(card)}
                 </Link>
               )}
+            </div>
+          )}
+
+          {/* Last, below the caller's controls and the statistics: buying is
+              the least central reason the box is open. Inside the box itself
+              rather than a caller's footer, so every surface that opens a card
+              carries it and check:buy-link has one place to look. */}
+          {buyUrl && (
+            <div className="mt-4 border-t border-line pt-4 text-sm">
+              {/* `sponsored` marks it as paid for search engines, and
+                  `noreferrer` matches the Ko-fi links: the affiliate network
+                  credits the click in its own redirect, not from the referrer.
+                  A new tab, because in the editor staged edits live in this
+                  one. No disclosure line beside it: the owner's call on 17
+                  December 2026, recorded with its tradeoff in
+                  docs/card-browser.md. */}
+              <a
+                href={buyUrl}
+                target="_blank"
+                rel="sponsored noopener noreferrer"
+                className={link}
+              >
+                Buy on TCGplayer
+              </a>
             </div>
           )}
         </div>

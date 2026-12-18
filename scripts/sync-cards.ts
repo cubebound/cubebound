@@ -21,6 +21,11 @@
  * Never deletes. Refuses to write if a stored card is missing from the source
  * that owns its set (`checkFloor`), which is how a dropped page of results
  * would otherwise go unnoticed.
+ *
+ * Then a second pass, owning one column and no set: `tcgplayer_product_id`,
+ * matched from tcgcsv's mirror of TCGplayer's catalog (`syncTcgplayerIds`).
+ * If tcgcsv is unreachable the card writes still land, every stored id is
+ * kept, and the run exits non-zero.
  */
 
 import { config } from "dotenv";
@@ -35,8 +40,14 @@ import {
   isTokenCard,
   RETIRED_SETS,
 } from "../src/lib/card-ids";
-import { cardPagePath } from "../src/lib/card-popularity";
+import { cardPageName, cardPagePath } from "../src/lib/card-popularity";
 import { databaseLabel } from "./lib/database-label";
+import {
+  fetchTcgplayerProducts,
+  matchProducts,
+  targetProducts,
+  type TcgProduct,
+} from "./lib/tcgplayer-products";
 import { createRiotSource } from "./card-sources/riot";
 import { createRiotGallerySource } from "./card-sources/riot-gallery";
 import type { CardSource } from "./card-sources/types";
@@ -319,6 +330,103 @@ async function reportDryRun(
   }
 }
 
+type TcgplayerProducts = { setCode: string; product: TcgProduct }[];
+
+/**
+ * Points each printing's `tcgplayer_product_id` at the product its buy link
+ * should open: its own exact match on tcgcsv, else its `base_id` printing's.
+ *
+ * Reads the pool as it stands after the card writes and the `base_id`
+ * recompute, so a new set's cards and new canonical choices are in view.
+ * **Never writes null and never touches a token**: an id that stops matching
+ * (TCGplayer renames a product, tcgcsv drops one) keeps its last value rather
+ * than turning a working link into a search, and only a different match
+ * re-points it. One batched UPDATE per 500 rows, not one per row.
+ */
+async function syncTcgplayerIds(
+  client: postgres.Sql,
+  products: TcgplayerProducts,
+  dry: boolean,
+): Promise<void> {
+  const pool = await client<
+    {
+      id: string;
+      base_id: string;
+      name: string;
+      type: string;
+      champion: string | null;
+      supertype: string | null;
+      set_code: string;
+      tcgplayer_product_id: number | null;
+    }[]
+  >`select id, base_id, name, type, champion, supertype, set_code, tcgplayer_product_id from cards`;
+  const rows = pool
+    .filter((r) => !isTokenCard(r))
+    .map((r) => ({ id: r.id, baseId: r.base_id, displayName: cardPageName(r) }));
+  const { exact, rejected } = matchProducts(products, rows);
+  const target = targetProducts(rows, exact);
+
+  const storedId = new Map(pool.map((r) => [r.id, r.tcgplayer_product_id]));
+  const changes = [...target].filter(([id, productId]) => storedId.get(id) !== productId);
+  const repointed = changes.filter(([id]) => storedId.get(id) != null);
+
+  const offered = pool.filter((r) => !RETIRED_SETS.includes(r.set_code) && !isTokenCard(r));
+  const perSet = new Map<string, { total: number; exact: number }>();
+  for (const r of offered) {
+    const tally = perSet.get(r.set_code) ?? { total: 0, exact: 0 };
+    tally.total++;
+    if (exact.has(r.id)) tally.exact++;
+    perSet.set(r.set_code, tally);
+  }
+  console.log(`
+TCGplayer products${dry ? " (dry run)" : ""}: exact matches per set`);
+  for (const [set, { total, exact: n }] of [...perSet].sort()) console.log(`  ${set}: ${n}/${total}`);
+  const unmatched = offered.filter((r) => !exact.has(r.id));
+  if (unmatched.length > 0) {
+    console.log(`  Offered printings with no exact match (${unmatched.length}; base_id fallback, else search):`);
+    for (const r of unmatched) {
+      console.log(`    ${r.id} "${r.name}"${target.has(r.id) ? " -> base printing's product" : ""}`);
+    }
+  }
+  for (const r of rejected) {
+    console.log(`  Name check refused ${r.cardId}: ours "${r.ourName}", TCGplayer "${r.productName}" (${r.productId})`);
+  }
+  for (const [id, productId] of repointed) {
+    console.log(`  Re-pointing ${id}: ${storedId.get(id)} -> ${productId}`);
+  }
+  console.log(
+    `  ${changes.length} id(s)${dry ? " would be" : ""} written, ${repointed.length} of them re-pointed.`,
+  );
+  if (dry) return;
+
+  const CHUNK = 500;
+  for (let i = 0; i < changes.length; i += CHUNK) {
+    const chunk = changes.slice(i, i + CHUNK).map(([id, productId]) => [id, productId]);
+    await client`
+      update cards as c
+         set tcgplayer_product_id = v.product_id::int
+        from (values ${client(chunk)}) as v(id, product_id)
+       where c.id = v.id`;
+  }
+}
+
+/**
+ * tcgcsv's catalog for every offered set, or null if it cannot be had. A
+ * failure here never blocks the card sync: its rows still land, the stored
+ * product ids are all kept, and the run exits non-zero so it is noticed.
+ */
+async function fetchTcgplayerCatalog(setCodes: Iterable<string>): Promise<TcgplayerProducts | null> {
+  try {
+    const products = await fetchTcgplayerProducts(setCodes);
+    console.log(`tcgcsv: ${products.length} TCGplayer product(s)`);
+    return products;
+  } catch (error) {
+    console.error(`tcgcsv unreachable, so TCGplayer product ids are not refreshed this run: ${error}`);
+    process.exitCode = 1;
+    return null;
+  }
+}
+
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) {
@@ -347,6 +455,10 @@ async function main() {
     const runs = await fetchAll(names, syncedAt);
     const rows = runs.flatMap((run) => run.rows);
     const setNames = new Map(runs.flatMap((run) => [...(run.setNames ?? new Map<string, string>())]));
+    const offeredSets = new Set(
+      rows.map((r) => r.setCode).filter((code) => !RETIRED_SETS.includes(code)),
+    );
+    const tcgplayer = await fetchTcgplayerCatalog(offeredSets);
 
     const stored = await client<StoredRow[]>`
       select id, base_id, name, set_code, collector_no, rarity, type, supertype, champion,
@@ -366,6 +478,7 @@ async function main() {
 
     if (dryRun) {
       await reportDryRun(client, rows, stored);
+      if (tcgplayer) await syncTcgplayerIds(client, tcgplayer, true);
       return;
     }
 
@@ -464,6 +577,9 @@ async function main() {
     if (rebasedCount > 0) {
       console.log(`Re-pointed ${rebasedCount} row(s) at a different canonical printing.`);
     }
+
+    if (tcgplayer) await syncTcgplayerIds(client, tcgplayer, false);
+    else console.log("\nCard data synced; TCGplayer product ids not refreshed (see above).");
 
     if (transitions.size > 0) {
       console.log("\nSource changes:");

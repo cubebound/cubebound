@@ -215,7 +215,7 @@ Two things dominate, and neither is the amount of data.
   cube: **209KB down to 11KB**, and the editor's HTML from 931KB to 715KB in
   list view and 1021KB to 805KB in visual, on every load of both. `browseColumns`
   is for the card browser, where a card is *shown*; reaching for it because it
-  is nearby is how a screen that needs two fields ends up shipping eighteen.
+  is nearby is how a screen that needs two fields ends up shipping all of them.
   `CardPrinting` is its own interface rather than `Pick<BrowseCard, …>` so that
   spreading the wide list back in has to be a decision rather than an autocomplete.
   A card page's pairing table is the deliberate exception:

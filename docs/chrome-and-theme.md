@@ -176,6 +176,13 @@ sign-in methods, and nothing else yet; see [auth.md](auth.md).
   their page; not in the editor or during picks, where people are mid-task; and
   not in the nav, a banner or a popup — the nav is at its width budget (above)
   and a banner reads as begging. A new placement should clear the same bar.
+  **The "Buy on TCGplayer" affiliate link knowingly does not**: the owner
+  decided on 13 December 2026 that it sits in the card detail box on every
+  surface that has one, public cube pages and the editor included. It is a
+  different kind of ask: it is about the card the visitor chose to open, one
+  click deep rather than on the page, and it sits in the site's own box
+  rather than in the cube owner's content. How it works is in
+  [card-browser.md](card-browser.md).
 - `not-found.tsx` covers unknown URLs *and* every `notFound()` call, so a
   private cube and a cube that never existed look identical — the 404 must not
   become a way to test whether a cube id is real. `error.tsx` leads with "Try
