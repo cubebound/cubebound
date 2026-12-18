@@ -148,13 +148,14 @@ written here, with its date.
     ahead by `/api/cron/card-popularity` (vercel.json). Merged `2438f02`
     on 13 December 2026; see [discovery.md](discovery.md) and
     [page-speed.md](page-speed.md).
-6p. Server actions stop forcing shared-cache reads, a follow-up to 6h/6o,
+6p. ✅ Server actions stop forcing shared-cache reads, a follow-up to 6h/6o,
     approved by the owner on 13 December 2026: every editor save was
     re-reading the card pool and popularity from the database, because an
     action's `revalidatePath` expired them. Actions now re-render with
-    `refresh()`, and each real card-pool read is logged. No migration; see
-    [page-speed.md](page-speed.md) and [monitoring.md](monitoring.md).
-6q. A "Buy on TCGplayer" affiliate link in every card detail box, added by the
+    `refresh()`, and each real card-pool read is logged. Merged `5e52619` on
+    17 December 2026, no migration; see [page-speed.md](page-speed.md) and
+    [monitoring.md](monitoring.md).
+6q. ✅ A "Buy on TCGplayer" affiliate link in every card detail box, added by the
     owner on 13 December 2026. **Going ahead was the owner's call**, made after
     being told that Riot's Legal Jibber Jabber policy does not mention
     affiliate links, that its Riftbound Digital Tools Policy says "You can't
@@ -169,11 +170,11 @@ written here, with its date.
     explicitly allowed a migration for this item (`0015`) after being told
     the deploy-order cost. See "Buying a card from the detail box" in
     [card-browser.md](card-browser.md).
-    **`NEXT_PUBLIC_TCGPLAYER_AFFILIATE_ID` must be set in Vercel's Production
-    environment before deploying, or the build fails.** **`0015` must be
-    applied to production and confirmed before the merge deploys, then
-    `sync-cards` run against production** to fill the product ids; why is in
-    [database.md](database.md).
+    Merged `c9c4fa8` on 17 December 2026, with the affiliate code set in
+    Vercel's Production environment and `0015` applied to production first.
+    Product ids reach production only through `sync-cards`; until a card has
+    one its link falls back to a TCGplayer search. Why the order matters is
+    in [database.md](database.md).
 
 **Next**
 
