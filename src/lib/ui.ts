@@ -167,11 +167,20 @@ export const badge = {
 export const actionTile = {
   container: "@container/actions",
   row: "@max-[26rem]/actions:ml-0 @max-[26rem]/actions:w-full @max-[26rem]/actions:flex-nowrap @max-[26rem]/actions:gap-1.5",
-  item: "@max-[26rem]/actions:min-w-0 @max-[26rem]/actions:flex-1",
+  /** Equal shares of the spare width, but never narrower than the tile's own
+   *  label: a `min-w-0` here once let "Following" overrun its border at 320px
+   *  while Buy had room to spare. */
+  item: "@max-[26rem]/actions:flex-1",
   button:
     "@max-[26rem]/actions:h-14 @max-[26rem]/actions:w-full @max-[26rem]/actions:flex-col @max-[26rem]/actions:gap-1 @max-[26rem]/actions:px-1 @max-[26rem]/actions:text-xs",
   icon: "hidden size-5 shrink-0 @max-[26rem]/actions:block",
   buy: "@max-[26rem]/actions:border-accent @max-[26rem]/actions:text-accent",
+  /** The icon with a count beside it (Follow's heart and its followers), so
+   *  the word below stands alone: "Follow 12" on one line outgrows a 320px
+   *  phone's tile. Hidden until the row turns into tiles. */
+  iconRow: "hidden items-center gap-1 @max-[26rem]/actions:flex",
+  /** Whatever the tile moves into `iconRow`, hidden from the word's line. */
+  wideOnly: "@max-[26rem]/actions:hidden",
   /** A control's status or error line, lifted out from under the row so the
    *  five tiles stay one row. */
   note: "@max-[26rem]/actions:absolute @max-[26rem]/actions:left-0 @max-[26rem]/actions:top-full @max-[26rem]/actions:z-10 @max-[26rem]/actions:mt-1 @max-[26rem]/actions:whitespace-nowrap",

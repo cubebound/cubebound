@@ -131,6 +131,21 @@
   `actionTile.container` switches: **the editor does not use tiles**, since its
   row has its own controls and wraps as it always has. The icons are
   `src/components/action-icons.tsx`.
+- **On the Follow tile the count sits beside the heart, and the word stands
+  alone below it.** "Follow 12" on one line overran its border: a 320px
+  phone's tile has about 49px inside, so two digits broke it at 320px, three
+  at 360px and four at every width. The heart and count share
+  `actionTile.iconRow`; the count after the word carries `actionTile.wideOnly`.
+  Both are in the server markup and the container query shows one, so nothing
+  changes on hydration. The tile's figure goes through `compactCount` in
+  `src/lib/compact-count.ts` (999, 1k, 1.2k, 12k, 1.2m), which rounds down so
+  a cube is never credited with followers it lacks; the wide button keeps the
+  exact figure. **`actionTile.item` deliberately has no `min-w-0`**, so a
+  tile is never narrower than its own label: with it, a signed-in
+  "Following" overran its border at 320px even with no count, while Buy had
+  room to spare. Measured on 20 December 2026 at 320, 360, 390 and 430px with
+  12, 123, 1,234 and 99,999 followers: every label fits and the row never
+  scrolls sideways.
 - **Share** sits on both the public page and
   the editor header — the owner works in the editor, so that is where they
   reach for a link. It copies the absolute cube URL, built server-side with

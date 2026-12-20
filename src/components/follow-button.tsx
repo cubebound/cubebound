@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 
 import { setFollowAction } from "@/app/explore/actions";
 import { FollowIcon } from "@/components/action-icons";
+import { compactCount } from "@/lib/compact-count";
 import { actionTile } from "@/lib/ui";
 
 /**
@@ -61,11 +62,7 @@ export default function FollowButton({
         className={`${base} ${style} ${tile ? actionTile.item : ""}`}
         title="Sign in to follow cubes"
       >
-        {tile && <FollowIcon />}
-        <span className="inline-flex items-center gap-1.5">
-          Follow
-          {followers > 0 && <span className="tabular-nums opacity-70">{followers}</span>}
-        </span>
+        <FollowLabel word="Follow" count={followers} tile={tile} />
       </Link>
     );
   }
@@ -99,13 +96,7 @@ export default function FollowButton({
         }}
         className={`${base} ${style}`}
       >
-        {tile && <FollowIcon />}
-        {/* One span, so the tile layout stacks the icon over "Follow 12"
-            rather than over each word. */}
-        <span className="inline-flex items-center gap-1.5">
-          {optimistic ? "Following" : "Follow"}
-          {shown > 0 && <span className="tabular-nums opacity-70">{shown}</span>}
-        </span>
+        <FollowLabel word={optimistic ? "Following" : "Follow"} count={shown} tile={tile} />
       </button>
       {error && (
         <span className={`text-xs text-red-600 dark:text-red-400 ${tile ? actionTile.note : ""}`}>
@@ -113,5 +104,30 @@ export default function FollowButton({
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * "Follow 12" on a wide row; on a phone tile, the heart and "12" above and the
+ * word alone below. Both counts are rendered and the container query shows one,
+ * so the server markup is already right before hydration. The tile's count is
+ * shortened ("1.2k"); the wide one has room for the exact figure.
+ */
+function FollowLabel({ word, count, tile }: { word: string; count: number; tile: boolean }) {
+  return (
+    <>
+      {tile && (
+        <span className={actionTile.iconRow}>
+          <FollowIcon />
+          {count > 0 && <span className="tabular-nums opacity-70">{compactCount(count)}</span>}
+        </span>
+      )}
+      <span className="inline-flex items-center gap-1.5">
+        {word}
+        {count > 0 && (
+          <span className={`tabular-nums opacity-70 ${tile ? actionTile.wideOnly : ""}`}>{count}</span>
+        )}
+      </span>
+    </>
   );
 }
