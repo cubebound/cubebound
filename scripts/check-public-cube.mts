@@ -34,7 +34,8 @@ import { canEditCube, canViewCube } from "../src/lib/cube-access";
 import { TOKEN_ID_PATTERN } from "../src/lib/card-ids";
 import { defaultSectionForType } from "../src/lib/riftbound";
 import { slugify } from "../src/lib/slug";
-import { btn } from "../src/lib/ui";
+import { compactCount } from "../src/lib/compact-count";
+import { actionTile, btn } from "../src/lib/ui";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 
@@ -48,6 +49,12 @@ const expect = (ok: boolean, message: string) => {
 const created: string[] = [];
 
 try {
+  // --- the Follow tile's short count -------------------------------------------
+  // Rounds down, so a cube is never credited with followers it lacks.
+  for (const [n, text] of [[0, "0"], [999, "999"], [1000, "1k"], [1200, "1.2k"], [1999, "1.9k"], [12_345, "12k"], [999_999, "999k"], [1_250_000, "1.2m"]] as const) {
+    expect(compactCount(n) === text, `compactCount(${n}) should be "${text}", got "${compactCount(n)}"`);
+  }
+
   // --- the access rule itself ------------------------------------------------
   for (const visibility of ["public", "unlisted"]) {
     const cube = { ownerId: "a", visibility, hiddenAt: null, ownerSuspendedAt: null };
@@ -230,7 +237,31 @@ try {
   const body = async (path: string, cookie?: string) =>
     (await fetch(`${APP}${path}`, { headers: cookie ? { cookie } : {} })).text();
 
+  // The visitor follows, so the header carries a count to place.
+  await sql`insert into cube_follows (user_id, cube_id) values (${stranger.id}, ${cube.id})`;
   const visitorHtml = await body(publicPath, stranger.cookie);
+
+  // On a phone the follower count sits beside the heart, not after the word:
+  // "Following 12" on one line overran a 320px tile. Both placements are in
+  // the markup and the container query shows one, so assert both are there
+  // and the word's copy is the one that hides.
+  const followStart = visitorHtml.lastIndexOf("<button", visitorHtml.indexOf("Following<"));
+  const followHtml = visitorHtml.slice(followStart, visitorHtml.indexOf("</button>", followStart));
+  expect(
+    visitorHtml.includes("Following<") && followHtml.includes('aria-pressed="true"'),
+    "a visitor who follows should see the Follow control pressed",
+  );
+  // Only what sits inside the icon row, up to where the word's line begins.
+  const iconRowHtml =
+    followHtml.split(`<span class="${actionTile.iconRow}">`)[1]?.split('<span class="inline-flex')[0] ?? "";
+  expect(
+    /<svg[\s\S]*<\/svg><span class="[^"]*tabular-nums[^"]*">1<\/span>/.test(iconRowHtml),
+    "the Follow tile should put its count beside the heart",
+  );
+  expect(
+    new RegExp(`Following<span class="[^"]*${actionTile.wideOnly.replace(/[[\]/]/g, "\\$&")}[^"]*">1</span>`).test(followHtml),
+    "the count after \"Following\" should hide when the row is tiles",
+  );
   expect(visitorHtml.includes(">Share<"), "the public page should offer a Share button");
   expect(
     visitorHtml.includes(`${APP}${publicPath}`),
