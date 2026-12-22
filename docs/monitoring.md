@@ -35,15 +35,18 @@
   that could not already see it. **The same reasoning would not cover a
   third-party analytics script** — moving to one means redacting cube paths
   through `beforeSend` first, the way session replay is off in Sentry.
-- **Exports are counted as Web Analytics custom events, and this list is the
-  registry.** Each answers one question: are people other than a cube's owner
-  taking it away to draft?
+- **Exports and Buy presses are counted as Web Analytics custom events, and
+  this list is the registry.** The export events answer one question: are
+  people other than a cube's owner taking it away to draft? `buy_click`
+  answers another: which surfaces lead people to TCGplayer? Impact records the
+  clicks and the purchases, but not which page or control a click came from.
 
   | Event | Sent from | Properties |
   | --- | --- | --- |
   | `export_draftmancer` | `draftmancer.txt` route, on a served file | `viewer`, `seats` |
   | `export_pack_image` | `pack.png` route, downloads (`dl`) only | `viewer` |
   | `export_deck_list` | `draft/deck-export.tsx`, after a clipboard write | `board` (`main` \| `side`) |
+  | `buy_click` | `trackBuyClick` in `src/lib/buy-click.ts`, on a Buy press | `surface` (`card_page` \| `card_detail` \| `cube`), `target` (`product` \| `search` \| `main` \| `all`) |
 
   `viewer` is `owner`, `signed_in` or `anonymous`, from `canEditCube`. Adding
   an event or a property also moves `/privacy` (see
@@ -63,6 +66,18 @@
   own POST, and the cookie on these requests is the Supabase session. The deck
   list has no request to hook, so it is client-side; what that costs is in
   [draft.md](draft.md).
+- **`buy_click` is client-side because the click leaves the site**: there is
+  no response of ours to hook. The card link and the cube form both open a new
+  tab, so the page stays alive behind it and the beacon is not cut off. It
+  undercounts the way the deck list does, since an ad blocker drops it: read
+  it as a split between surfaces, not a total. `surface` is
+  which control was pressed: a card page's header link, the link at the foot of
+  `CardDetail` (every surface that opens the box), or Buy this cube. `target`
+  is where it went: for a card, `product` or `search`, decided by
+  `isTcgplayerProductId` in `buy-links.ts`, the same test `tcgplayerBuyUrl`
+  uses, so the event cannot disagree with the link; for a cube, the list
+  chosen, `main` or `all`. Vercel records the page path with it, as for a page
+  view, which the pathname reasoning above covers.
 - **Server-side events need `VERCEL_WEB_ANALYTICS_ENDPOINT` set for Production
   to `https://cubebound.gg/_vercel/insights/event`.** `track` posts to that
   variable or else to `VERCEL_URL`, and in production `VERCEL_URL` is the

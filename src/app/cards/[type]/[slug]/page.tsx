@@ -118,7 +118,11 @@ export default async function CardPage({ params }: PageProps<"/cards/[type]/[slu
         {/* The representative printing, as the /cards box links it, so both
             land on the same product; a search if the sync has no id for it. */}
         <p className="mt-3 text-sm">
-          <BuyOnTcgplayer productId={subject?.tcgplayerProductId ?? null} name={name} />
+          <BuyOnTcgplayer
+            productId={subject?.tcgplayerProductId ?? null}
+            name={name}
+            surface="card_page"
+          />
         </p>
       </header>
 

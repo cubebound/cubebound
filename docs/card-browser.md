@@ -425,13 +425,20 @@ is here. The heading keeps its name because code comments cite it.
   else**, so no cube, user or page can reach the URL however a caller is
   placed (the product id belongs to the printing, not the page), and it costs no read:
   everything comes from the `BrowseCard` the box already holds.
+- **Each press is counted as `buy_click`, so `BuyOnTcgplayer` takes a required
+  `surface`**: `card_page` from the card page's header, `card_detail` from
+  `CardDetail`. The event never touches the URL or the helper's inputs above.
+  Its properties and why it is sent from the browser are in the registry in
+  [monitoring.md](monitoring.md).
 - **`check:buy-link` renders the real `CardDetail` and `BuyOnTcgplayer`** with
   the variable set and unset, because the box sits behind client state and no
   HTML check against the dev server can see it, and the card page needs a
   database while dev has no affiliate code, so its served HTML has no link to
   find. For the page it instead reads `page.tsx`, comments stripped, and fails
-  unless `<BuyOnTcgplayer` sits inside its `<header>`; the product id passed is
-  left to review. On both the helper's URL and every rendered href it
+  unless `<BuyOnTcgplayer` sits inside its `<header>` with
+  `surface="card_page"`; the product id passed is left to review. The click
+  handler is not in rendered markup either, so the `buy_click` wiring is also
+  read from source. On both the helper's URL and every rendered href it
   asserts the tracking host, the code as the only path segment, `u` as the only
   parameter, and a destination that is the product page for a valid id, or the
   Riftbound search with only `q`, equal to `cardPageName`, for a null or invalid
@@ -486,6 +493,9 @@ in [cube-access.md](cube-access.md); what it sends and what it keeps back is in
   cube has any.
 - **It costs no read.** `buyListEntries` runs on the server over rows both
   pages already load, and the entries arrive as a prop.
+- **Submitting the form is counted as `buy_click`** with `surface` `cube` and
+  the list chosen as its `target`, from `BuyCubeForm`'s `onSubmit`; the
+  registry is in [monitoring.md](monitoring.md).
 - **No affiliate code means no button**, the same rule as the card link: the
   pages skip building the list, `BuyCube` renders nothing, and
   `tcgplayerMassEntryForm` returns null, as it does for a malformed code or an

@@ -76,7 +76,7 @@ export function tcgplayerBuyUrl(
 ): string | null {
   if (!affiliateId || !LINK_CODE.test(affiliateId)) return null;
   let destination: string;
-  if (card.productId !== null && Number.isSafeInteger(card.productId) && card.productId > 0) {
+  if (isTcgplayerProductId(card.productId)) {
     destination = `${TCGPLAYER_PRODUCT_URL}${card.productId}`;
   } else {
     if (!card.name.trim()) return null;
@@ -87,6 +87,15 @@ export function tcgplayerBuyUrl(
   const url = new URL(`/${affiliateId}`, TCGPLAYER_AFFILIATE_HOST);
   url.searchParams.set(TCGPLAYER_DESTINATION_PARAM, destination);
   return url.toString();
+}
+
+/**
+ * Whether `tcgplayerBuyUrl` opens a product page for this id rather than a
+ * search: a positive whole number. Shared with the `buy_click` event, so the
+ * event's `target` cannot disagree with where the link went.
+ */
+export function isTcgplayerProductId(productId: number | null): productId is number {
+  return productId !== null && Number.isSafeInteger(productId) && productId > 0;
 }
 
 /* ── Buying a whole cube ──────────────────────────────────────────────────
