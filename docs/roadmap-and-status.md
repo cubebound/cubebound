@@ -200,6 +200,12 @@ written here, with its date.
     page ever found an entry a cron wrote. Merged `786ee05` on 22 December
     2026, no migration. See [page-speed.md](page-speed.md) and
     [monitoring.md](monitoring.md).
+6u. Every Buy link and the cube's Mass Entry form tagged with Impact's
+    `subId1`, naming the surface pressed, approved by the owner on 22
+    December 2026, so Impact's purchases split by surface the way `buy_click`
+    does. No migration. See "Buying a card from the detail box" in
+    [card-browser.md](card-browser.md) and the registry in
+    [monitoring.md](monitoring.md).
 
 **Next**
 

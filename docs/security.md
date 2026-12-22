@@ -36,8 +36,9 @@ Audited before the first wide share. What was checked, and what it turned up.
   identifies the cube.** It is a form POST to TCGplayer (see "Buying a whole
   cube" in [card-browser.md](card-browser.md)), and an unlisted cube's *URL is
   the secret*, so two things hold it shut. `tcgplayerMassEntryForm` emits
-  exactly two fields, the card names and counts and our affiliate link, and
-  takes nothing a caller could put a cube's name, slug or owner into; and the
+  exactly two fields, the card names and counts and our affiliate link
+  (whose only addition is the fixed `cube` surface, as `subId1`), and takes
+  nothing a caller could put a cube's name, slug or owner into; and the
   form carries `rel="noopener noreferrer"`, so the browser sends no `Referer`
   naming the page it was posted from. `check:buy-link` fails if either
   changes. **A future CSP must allow `https://store.tcgplayer.com` in

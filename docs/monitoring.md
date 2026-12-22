@@ -39,7 +39,13 @@
   this list is the registry.** The export events answer one question: are
   people other than a cube's owner taking it away to draft? `buy_click`
   answers another: which surfaces lead people to TCGplayer? Impact records the
-  clicks and the purchases, but not which page or control a click came from.
+  clicks and the purchases, and gets the surface too, as `subId1` on every
+  link (see "Buying a card from the detail box" in
+  [card-browser.md](card-browser.md)); the event adds the `target` and counts
+  presses whatever Impact later credits. **The `surface` values are one list,
+  `BUY_SURFACES` in `src/lib/buy-links.ts`**, which `buy_click`'s type is
+  taken from, so the two can be joined by surface and cannot drift apart:
+  changing a value changes both, and moves `/privacy` with them.
 
   | Event | Sent from | Properties |
   | --- | --- | --- |

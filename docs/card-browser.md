@@ -390,10 +390,16 @@ is here. The heading keeps its name because code comments cite it.
   product page, or a search when there is no product.** TCGplayer's programme runs through Impact, whose "Create a link"
   gives a short link `https://partner.tcgplayer.com/<code>`; the variable holds
   that code, the part after the slash. The helper builds
-  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer URL>`, and
-  Impact records the click and redirects to the `u` destination with
+  `https://partner.tcgplayer.com/<code>?u=<encoded TCGplayer URL>&subId1=<surface>`,
+  and Impact records the click and redirects to the `u` destination with
   `irclickid`, `irpid` and `utm_*` appended, as verified by following the
-  redirect on 17 December 2026. **Do not link to a landed URL carrying an
+  redirect on 17 December 2026, and again on 22 December with `subId1`
+  attached, for a product page and a search. `subId1` is what lets Impact's
+  own purchase records say which kind of place a sale came from, since the
+  link sends no referrer. It is not echoed in the landed URL, Impact keeping
+  it server-side, so **that Impact stores it is not yet confirmed**: its
+  click report grouped by Sub ID 1, or the Impact API import, is where it
+  will show. **Do not link to a landed URL carrying an
   `irclickid` instead**: that id is minted per click, so a pasted one credits
   every visitor to a single stale click. A code that is not letters and digits
   is treated as unset, so the variable can never rewrite the path or add a
@@ -421,15 +427,21 @@ is here. The heading keeps its name because code comments cite it.
   its own redirect, not from the referrer, so nothing needs the referring
   origin and the link sends none. It opens in a new tab because in the editor
   the staged edits live in this one.
-- **The helper takes the card's name and product id and the code, nothing
-  else**, so no cube, user or page can reach the URL however a caller is
-  placed (the product id belongs to the printing, not the page), and it costs no read:
-  everything comes from the `BrowseCard` the box already holds.
+- **The helper takes the card's name and product id, the code, and a surface
+  from the closed list `BUY_SURFACES` in `buy-links.ts`, nothing else**, so no
+  cube, user or page can reach the URL however a caller is placed (the product
+  id belongs to the printing, not the page), and it costs no read: everything
+  comes from the `BrowseCard` the box already holds. **The surface is checked
+  against that list at runtime, not only by its type**, because it goes to a
+  third party and the types vanish at runtime: a slug cast past them, or
+  `cube`, which is the cube form's alone, yields no link rather than a link
+  carrying it.
 - **Each press is counted as `buy_click`, so `BuyOnTcgplayer` takes a required
   `surface`**: `card_page` from the card page's header, `card_detail` from
-  `CardDetail`. The event never touches the URL or the helper's inputs above.
-  Its properties and why it is sent from the browser are in the registry in
-  [monitoring.md](monitoring.md).
+  `CardDetail`. The same value travels in the link as `subId1`, so Vercel's
+  count and Impact's purchases split the same way; the event otherwise never
+  touches the URL. Its properties and why it is sent from the browser are in
+  the registry in [monitoring.md](monitoring.md).
 - **`check:buy-link` renders the real `CardDetail` and `BuyOnTcgplayer`** with
   the variable set and unset, because the box sits behind client state and no
   HTML check against the dev server can see it, and the card page needs a
@@ -439,10 +451,11 @@ is here. The heading keeps its name because code comments cite it.
   `surface="card_page"`; the product id passed is left to review. The click
   handler is not in rendered markup either, so the `buy_click` wiring is also
   read from source. On both the helper's URL and every rendered href it
-  asserts the tracking host, the code as the only path segment, `u` as the only
-  parameter, and a destination that is the product page for a valid id, or the
-  Riftbound search with only `q`, equal to `cardPageName`, for a null or invalid
-  one. A malformed code must yield no link. It also tests the sync's product
+  asserts the tracking host, the code as the only path segment, `u` and
+  `subId1` as the only parameters, `subId1` naming the right surface, and a
+  destination that is the product page for a valid id, or the Riftbound
+  search with only `q`, equal to `cardPageName`, for a null or invalid one. A
+  malformed code, or a surface off the list, must yield no link. It also tests the sync's product
   matcher against literal tcgcsv shapes, with no network. It also fails if any file in `src/` other than
   `buy-links.ts` mentions `tcgplayer.com`, which keeps the format in one place.
 
@@ -464,9 +477,13 @@ in [cube-access.md](cube-access.md); what it sends and what it keeps back is in
   Riftbound, but measured on 17 December 2026 a 300-card cube (8.8k characters)
   made Impact's redirect answer 400, and an 11k-character URL straight to
   TCGplayer answered 414. The form posts two fields, the list (`c`) and
-  `affiliateurl`, the short tracking link `https://partner.tcgplayer.com/<code>`,
-  and the landed URL carried our `irpid`, so the click is credited. The field
-  names and the URL are constants in `buy-links.ts`, read by `check:buy-link`.
+  `affiliateurl`, the short tracking link
+  `https://partner.tcgplayer.com/<code>?subId1=cube`, and the landed URL
+  carried our `irpid`, so the click is credited; checked again on 22 December
+  2026 with `subId1=cube` attached, an untagged post alongside as the
+  control. The surface is a constant in `tcgplayerMassEntryForm`, never a
+  parameter, so no caller can pass anything through it. The field names and
+  the URL are constants in `buy-links.ts`, read by `check:buy-link`.
   It opens in a new tab, for the same reason as the card link: in the editor
   the staged edits live in this one.
 - **The list is built at click time and never stored or prepared ahead.**
