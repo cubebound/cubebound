@@ -142,5 +142,10 @@ jobs:
       - name: Check docs
         run: npm run check:docs
 
+      # Next's convention files beside src/app: a root-level one is compiled
+      # but never deployed. See docs/monitoring.md.
+      - name: Check Next convention files
+        run: npm run check:conventions
+
       - name: Build
         run: npm run build

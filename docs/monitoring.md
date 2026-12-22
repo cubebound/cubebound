@@ -79,11 +79,32 @@
 - **Sentry is on in production.** `NEXT_PUBLIC_SENTRY_DSN` is set in Vercel and
   verified sending: a page load produces envelopes to the project's ingest host,
   and a deliberately thrown error produces two more. Client and edge/server
-  capture share the same options, bar tracing on edge; only the client path has been proven
-  end-to-end, because proving the server path means causing a real production
-  error. `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` are still unset,
+  capture share the same options, bar tracing on edge. `SENTRY_ORG` /
+  `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN` are still unset,
   so stack traces are minified — those three additionally get readable ones, and
   **`SENTRY_AUTH_TOKEN` is a real secret**, unlike the DSN.
+- **`instrumentation.ts` and `instrumentation-client.ts` live in `src/`, beside
+  `app/`, never at the repository root.** Both sat at the root from Sentry's
+  first deploy in August 2026 until December, and server-side Sentry was off in
+  production the whole time with nothing failing. Next's build registers
+  convention files only in the directory above `app/`, so it never listed the
+  root file as a required server file and Vercel never packaged it; Turbopack
+  still compiled it into `.next/`, so a local build and `next start` looked
+  fine, and at runtime Next swallows the `MODULE_NOT_FOUND`. `register()` never
+  ran, so neither did `Sentry.init` nor `onRequestError`, and every
+  `captureException` and `captureMessage` in server code was a no-op. The
+  browser kept reporting because `instrumentation-client` is found by a
+  separate lookup, which is what hid it. `check:conventions`
+  ([checks.md](checks.md)) now fails a build that puts either file back.
+- **Check Sentry for a class of event that should exist, not only for the
+  errors that do.** That is how the above was found: in 90 days, zero
+  `platform:node` errors and zero `http.server` transactions against thousands
+  of browser pageloads. After any change to the Sentry setup, confirm that
+  server errors and server transactions both still arrive.
+- **Server transactions are span volume the quota never carried before.**
+  Until the fix, browser traces were the whole of it; now about a tenth of
+  server requests sends one too, at the sample rate above, so watch Sentry's
+  usage after a deploy that moves traffic.
 - **What going over a limit does depends on the plan, so check which plan a
   service is on (its billing page) before choosing the control.** On a free
   plan there is no bill to cap and **"set a spend cap" is not the control** —
@@ -156,4 +177,4 @@
   on: `robots.txt`, `sitemap.xml` and `riot.txt` are excluded, because the bots
   fetching them carry no cookie and middleware could only pass them through.
   Sentry tracing is off on edge for this reason
-  (`instrumentation.ts`); errors are still reported.
+  (`src/instrumentation.ts`); errors are still reported.
