@@ -22,6 +22,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { BrowseCard } from "../src/db/queries/cards";
 import { BuyOnTcgplayer, CardDetail } from "../src/components/card-visuals";
 import {
+  BUY_SURFACES,
   massEntryText,
   TCGPLAYER_AFFILIATE_HOST,
   TCGPLAYER_DESTINATION_PARAM,
@@ -30,6 +31,7 @@ import {
   TCGPLAYER_MASS_ENTRY_URL,
   TCGPLAYER_PRODUCT_URL,
   TCGPLAYER_SEARCH_URL,
+  TCGPLAYER_SUBID_PARAM,
   tcgplayerBuyUrl,
   tcgplayerMassEntryForm,
 } from "../src/lib/buy-links";
@@ -87,11 +89,16 @@ const decode = (html: string) => html.replace(/&amp;/g, "&");
 /**
  * Every assertion about one link, shared by the helper and the rendered
  * anchor: the tracking host with the code as its only path segment, a
- * destination and nothing else, and that destination exactly what is
+ * destination and the surface and nothing else, and both exactly what is
  * expected. "Nothing else" is the leak guard: no cube, user or page can ride
  * along, so a private cube's box leaks nothing.
  */
-function linkProblems(href: string, expected: { productId: number } | { search: string }): string[] {
+type Surface = "card_page" | "card_detail";
+function linkProblems(
+  href: string,
+  expected: { productId: number } | { search: string },
+  surface: Surface,
+): string[] {
   const problems: string[] = [];
   const url = new URL(href);
   if (url.origin !== new URL(TCGPLAYER_AFFILIATE_HOST).origin) {
@@ -100,9 +107,14 @@ function linkProblems(href: string, expected: { productId: number } | { search: 
   if (url.pathname !== `/${AFFILIATE_ID}`) {
     problems.push(`the link does not carry the affiliate code ${AFFILIATE_ID} as its path: ${href}`);
   }
-  const keys = [...url.searchParams.keys()];
-  if (JSON.stringify(keys) !== JSON.stringify([TCGPLAYER_DESTINATION_PARAM])) {
-    problems.push(`the link carries unexpected parameters: ${keys.join(", ")}`);
+  const keys = [...url.searchParams.keys()].sort();
+  if (JSON.stringify(keys) !== JSON.stringify([TCGPLAYER_DESTINATION_PARAM, TCGPLAYER_SUBID_PARAM].sort())) {
+    problems.push(`the link must carry exactly a destination and a surface, got: ${keys.join(", ")}`);
+  }
+  if (url.searchParams.get(TCGPLAYER_SUBID_PARAM) !== surface) {
+    problems.push(
+      `the link's ${TCGPLAYER_SUBID_PARAM} should be "${surface}", got "${url.searchParams.get(TCGPLAYER_SUBID_PARAM)}"`,
+    );
   }
   const destination = url.searchParams.get(TCGPLAYER_DESTINATION_PARAM);
   if (!destination) return [...problems, `the link has no ${TCGPLAYER_DESTINATION_PARAM}= destination`];
@@ -128,35 +140,59 @@ function linkProblems(href: string, expected: { productId: number } | { search: 
 const name = cardPageName(card);
 {
   expect(
-    tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, null) === null,
+    tcgplayerBuyUrl({ productId: PRODUCT_ID, name, surface: "card_detail" }, null) === null,
     "no affiliate code must mean no link, not an untagged one",
   );
   expect(
-    tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, "../evil?x=") === null,
+    tcgplayerBuyUrl({ productId: PRODUCT_ID, name, surface: "card_detail" }, "../evil?x=") === null,
     "a malformed affiliate code must mean no link, not a path it can rewrite",
   );
-  expect(tcgplayerBuyUrl({ productId: null, name: "  " }, AFFILIATE_ID) === null, "no id and no name must mean no link");
+  expect(
+    tcgplayerBuyUrl({ productId: null, name: "  ", surface: "card_detail" }, AFFILIATE_ID) === null,
+    "no id and no name must mean no link",
+  );
+  // The surface goes to a third party, so anything off the closed list, a
+  // slug cast past the types above all, must mean no link rather than a link
+  // carrying it. `cube` is the form's alone.
+  for (const surface of ["my-private-cube-slug", "cube", "", undefined]) {
+    expect(
+      tcgplayerBuyUrl({ productId: PRODUCT_ID, name, surface: surface as never }, AFFILIATE_ID) === null,
+      `surface ${JSON.stringify(surface)} must mean no link`,
+    );
+  }
+  for (const surface of BUY_SURFACES) {
+    expect(/^[a-z_]+$/.test(surface), `surface "${surface}" must be a plain lowercase word`);
+  }
 
-  const product = tcgplayerBuyUrl({ productId: PRODUCT_ID, name }, AFFILIATE_ID);
-  expect(product !== null, "the helper returned no link for a product id");
-  if (product) for (const p of linkProblems(product, { productId: PRODUCT_ID })) expect(false, p);
+  for (const surface of ["card_detail", "card_page"] as const) {
+    const product = tcgplayerBuyUrl({ productId: PRODUCT_ID, name, surface }, AFFILIATE_ID);
+    expect(product !== null, "the helper returned no link for a product id");
+    if (product) for (const p of linkProblems(product, { productId: PRODUCT_ID }, surface)) expect(false, p);
+  }
 
   // No id, or one that is not a positive whole number, searches rather than
   // building a broken product path.
   for (const productId of [null, 0, -5, 1.5, Number.NaN]) {
-    const built = tcgplayerBuyUrl({ productId, name }, AFFILIATE_ID);
+    const built = tcgplayerBuyUrl({ productId, name, surface: "card_detail" }, AFFILIATE_ID);
     expect(built !== null, `no link for product id ${productId}`);
-    if (built) for (const p of linkProblems(built, { search: name })) expect(false, `id ${productId}: ${p}`);
+    if (built) {
+      for (const p of linkProblems(built, { search: name }, "card_detail")) expect(false, `id ${productId}: ${p}`);
+    }
   }
 }
 
 // ---- the real components, with the code set ------------------------------
 /** The one rendered anchor, held to everything the helper's link is. */
-function checkAnchor(html: string, expected: { productId: number } | { search: string }, where: string) {
+function checkAnchor(
+  html: string,
+  expected: { productId: number } | { search: string },
+  surface: Surface,
+  where: string,
+) {
   const anchor = /<a[^>]*href="([^"]*tcgplayer[^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(html);
   expect(anchor !== null, `${where} renders no TCGplayer link with the affiliate code set`);
   if (!anchor) return;
-  for (const p of linkProblems(decode(anchor[1]), expected)) expect(false, `${where}: ${p}`);
+  for (const p of linkProblems(decode(anchor[1]), expected, surface)) expect(false, `${where}: ${p}`);
   expect(/Buy on TCGplayer/.test(anchor[2]), `${where}: the link reads "${anchor[2]}", not "Buy on TCGplayer"`);
   expect(/target="_blank"/.test(anchor[0]), `${where}: the link must open in a new tab (editor work lives in this one)`);
   const rel = (/rel="([^"]*)"/.exec(anchor[0])?.[1] ?? "").split(/\s+/);
@@ -168,10 +204,10 @@ const renderLink = (productId: number | null) =>
   renderToStaticMarkup(createElement(BuyOnTcgplayer, { productId, name, surface: "card_page" }));
 {
   process.env[ENV] = AFFILIATE_ID;
-  checkAnchor(render(card), { productId: PRODUCT_ID }, "CardDetail");
-  checkAnchor(render(unlisted), { search: name }, "CardDetail");
-  checkAnchor(renderLink(PRODUCT_ID), { productId: PRODUCT_ID }, "BuyOnTcgplayer");
-  checkAnchor(renderLink(null), { search: name }, "BuyOnTcgplayer");
+  checkAnchor(render(card), { productId: PRODUCT_ID }, "card_detail", "CardDetail");
+  checkAnchor(render(unlisted), { search: name }, "card_detail", "CardDetail");
+  checkAnchor(renderLink(PRODUCT_ID), { productId: PRODUCT_ID }, "card_page", "BuyOnTcgplayer");
+  checkAnchor(renderLink(null), { search: name }, "card_page", "BuyOnTcgplayer");
 }
 
 // ---- and with it unset ---------------------------------------------------
@@ -229,6 +265,12 @@ const renderLink = (productId: number | null) =>
     'BuyCubeForm must call trackBuyClick("cube", choice) when its form is submitted',
   );
   const event = strip("src/lib/buy-click.ts");
+  // One list of surfaces for Vercel and Impact both: the event's type must be
+  // the one buy-links.ts sends as subId1, never a second declaration.
+  expect(
+    /import type \{ BuySurface \} from "\.\/buy-links"/.test(event) && !/type BuySurface\s*=/.test(event),
+    "buy-click.ts must take BuySurface from buy-links.ts, so buy_click and Impact's subId1 share one list",
+  );
   const call = /track\("buy_click",\s*\{([^}]*)\}\)/.exec(event)?.[1];
   expect(
     call !== undefined && call.split(",").map((key) => key.trim()).filter(Boolean).join(",") === "surface,target",
@@ -386,8 +428,9 @@ const renderLink = (productId: number | null) =>
     `the form must carry exactly the list and the affiliate link, got ${Object.keys(form?.fields ?? {}).join(", ")}`,
   );
   expect(
-    form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD] === `${TCGPLAYER_AFFILIATE_HOST}/${AFFILIATE_ID}`,
-    `the affiliate field must be the tracking link with our code, got ${form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD]}`,
+    form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD] ===
+      `${TCGPLAYER_AFFILIATE_HOST}/${AFFILIATE_ID}?${TCGPLAYER_SUBID_PARAM}=cube`,
+    `the affiliate field must be the tracking link with our code and the cube surface, got ${form?.fields[TCGPLAYER_MASS_ENTRY_AFFILIATE_FIELD]}`,
   );
   expect(!JSON.stringify(form).includes(SECRET), "cube context reached what is sent to TCGplayer");
 

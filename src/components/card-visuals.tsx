@@ -244,7 +244,7 @@ export function BuyOnTcgplayer({
   /** Which `buy_click` surface this link is (src/lib/buy-click.ts). */
   surface: Extract<BuySurface, "card_page" | "card_detail">;
 }) {
-  const href = tcgplayerBuyUrl({ productId, name });
+  const href = tcgplayerBuyUrl({ productId, name, surface });
   if (!href) return null;
   return (
     <a
@@ -284,7 +284,7 @@ export function CardDetail({
   const closeRef = useRef<HTMLButtonElement>(null);
   const treatment = printingTreatment(card);
   const buyName = cardPageName(card);
-  const hasBuyLink = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: buyName }) !== null;
+  const hasBuyLink = tcgplayerBuyUrl({ productId: card.tcgplayerProductId, name: buyName, surface: "card_detail" }) !== null;
 
   useEffect(() => {
     closeRef.current?.focus();

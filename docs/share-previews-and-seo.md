@@ -143,10 +143,12 @@
   `LAST_UPDATED` with it — the read is [discovery.md](discovery.md)'s.
   **The same holds for the TCGplayer buy links**: the headline names them,
   a card's link and a cube's Buy button, as the site's only advertising, and
-  "Who else is involved" lists TCGplayer, what it learns on a click (from a
-  card's link, that the visit came from us, through the affiliate code, and
-  nothing about the page; from the cube's button, the names and counts of its
-  cards, and not the cube's name, address or owner) and that it and its
+  "Who else is involved" lists TCGplayer, what it learns on a click (from
+  either, that the visit came from us, through the affiliate code, and which
+  kind of place on the site it came from, a card's own page, a card's details
+  or a cube's Buy button, but not which page, card or cube; from the cube's
+  button also the names and counts of its cards, and not the cube's name,
+  address or owner) and that it and its
   network may set their own cookies. A change to `src/lib/buy-links.ts` that alters
   what a click sends, or adds a placement or a party, moves both and
   `LAST_UPDATED` in the same commit.
