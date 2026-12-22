@@ -206,9 +206,10 @@ written here, with its date.
     the `subId1` tagging, whose surfaces it splits clicks and orders by.
     `/api/cron/impact` writes the actions, their items and daily click counts
     to the `affiliate_*` tables, and `npm run stats` reports them. **Migration
-    `0016`**: applied to dev, not yet to production. Going live is, in order:
-    apply `0016` to production by hand, set `CRON_SECRET` in Vercel
-    Production, merge, then run the cron once from Vercel's Crons tab and read
+    `0016`**: applied to dev, and to production on 22 December 2026 through
+    the Supabase connector on the owner's approval, before the merge;
+    `CRON_SECRET` was set in Vercel Production the same day. What is left is
+    to merge, then run the cron once from Vercel's Crons tab and read
     `affiliate_imports` through `prod-read`. See "Affiliate performance (Impact)" in
     [monitoring.md](monitoring.md) and the cron bullets in
     [security.md](security.md).
