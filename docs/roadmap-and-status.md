@@ -192,6 +192,13 @@ written here, with its date.
     [card-browser.md](card-browser.md), the tiles in
     [cube-access.md](cube-access.md), and the accent exception in
     [chrome-and-theme.md](chrome-and-theme.md).
+6t. The card pool written ahead by a cron, a follow-up to 6o after
+    production logged two or three failed card-pool refreshes every six hours
+    that never reached Sentry. Each six-hour period is now its own entry,
+    written ten minutes ahead by `/api/cron/card-pool` (vercel.json). It
+    also fixes `sharedCache` keying on the callback's text, which meant no
+    page ever found an entry a cron wrote. No migration. See
+    [page-speed.md](page-speed.md) and [monitoring.md](monitoring.md).
 
 **Next**
 

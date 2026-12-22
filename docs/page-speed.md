@@ -122,7 +122,8 @@ Two things dominate, and neither is the amount of data.
     refreshes alive. **So an entry read under Suspense must never go stale in
     use: key it by period and have a cron write the next one ahead.** Arguments
     to a `sharedCache` reader are part of its key, which is how a period
-    reaches it. Card popularity is built that way ([discovery.md](discovery.md)).
+    reaches it. Card popularity is built that way ([discovery.md](discovery.md)),
+    and so is the card pool, below.
   - **A server action re-renders with `refresh()` from `next/cache`, never
     `revalidatePath(p)`.** `revalidatePath(p)` adds `_N_T_<p>` to the
     action's revalidated tags, and `unstable_cache` passes the request's
@@ -146,18 +147,36 @@ Two things dominate, and neither is the amount of data.
     `revalidatePath` has to be weighed again. `refresh()` throws outside a
     server action. `check:pool` fails on any other `revalidatePath` in
     `src/`.
-  - **The key must change when the value's shape does.** The cache outlives a
-    deploy, and Next keys on the callback's source text, which does not change
-    when a column list it spreads changes elsewhere.
+  - **The key must change when the value's shape or meaning does, because
+    `key` plus the arguments is the entry's whole identity.** The cache
+    outlives a deploy. `unstable_cache` also keys on the callback's source
+    text (`cb.toString()`, Next 16.4.6), and the same callback compiles to
+    different text in different bundles, since an imported binding is named
+    per bundle (minified in production, layer-qualified by Turbopack in dev).
+    So an entry a cron's route handler wrote was never found by a page: after
+    each `:50` popularity warm, production logs still showed a page reading
+    at `:00`. `sharedCache` now gives the callback a fixed `toString`, so a
+    change to the reader's code no longer busts the cache on its own; bump
+    the key's version instead. `NEXT_PRIVATE_DEBUG_CACHE=1` shows the hash
+    each caller requests.
   - **Outside a Next server it reads directly** (`NEXT_RUNTIME` unset), so the
     check scripts under tsx hit the database and a memo reset still means a
     fresh read.
   - It lives in `src/db/`, not beside `memoize` in `src/lib/memo.ts`, because
     `src/lib/` holds modules the client imports.
   **`getCubeCards` now queries `cube_cards` alone and hydrates from
-  `getCardPool()`**, every card row shared for six hours; a card id the cached
-  pool lacks was synced in after it filled, and is read directly and placed
-  last. **A card page's pairing rows come from the pool too**, through
+  `getCardPool()`**, every card row shared per six-hour UTC period; a card id
+  the cached pool lacks was synced in after it filled, and is read directly
+  and placed last. Cube pages read it under `loading.tsx` and card pages under
+  `<Suspense>`, so it is period-keyed and written ahead by
+  `/api/cron/card-pool` (vercel.json, at `:50` before each period) through
+  `warmCardPool`, as popularity is: when it simply expired, production logged
+  two or three frozen, failed refreshes every six hours (`CONNECT_TIMEOUT`,
+  `EAUTHTIMEOUT`, `write ETIMEDOUT`), which never reached Sentry, with the
+  database idle and Supavisor waiting on the client mid-handshake. If a read
+  fails, the in-process memo serves the previous pool (`onStaleError`)
+  rather than failing every cube page, since hours-old card rows are still
+  the right rows. **A card page's pairing rows come from the pool too**, through
   `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
   times a day, they were the largest egress line left once cube pages moved.
   The page's own card rides in that same call, for its Buy link's product id,

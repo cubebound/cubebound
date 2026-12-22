@@ -41,6 +41,9 @@
 /api/cron/card-popularity             Vercel Cron, hourly at :50 (vercel.json) — writes the
                                       next hour's popularity entry; 204, no body, not navigable,
                                       so no loading.tsx; see [discovery.md](discovery.md)
+/api/cron/card-pool                   Vercel Cron, at :50 before each six-hour UTC period —
+                                      writes the next period's card-pool entry; the same
+                                      shape; see [page-speed.md](page-speed.md)
 ```
 
 - **A card page decides whether it exists in `layout.tsx`**, above its

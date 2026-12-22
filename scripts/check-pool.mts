@@ -27,6 +27,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 
 import {
+  CARD_POOL_SHARED_REVALIDATE_S,
+  CARD_POOL_WARM_LEAD_MS,
+  cardPoolPeriodAt,
   getCardIdentities,
   getCardPool,
   getFilterOptions,
@@ -321,6 +324,51 @@ try {
     );
   }
 
+  // ---- the card pool is written ahead of its period by a cron ------------
+  // Same failure as popularity: cube pages read the pool under loading.tsx
+  // and card pages under Suspense, so an entry that expired in place logged
+  // two or three frozen, failed refreshes every six hours.
+  {
+    const period = 6 * 60 * 60_000;
+    const base = 50_000 * period;
+    const vercel = JSON.parse(readFileSync("vercel.json", "utf8")) as {
+      crons?: { path: string; schedule: string }[];
+    };
+    const cron = vercel.crons?.find((c) => c.path === "/api/cron/card-pool");
+    const match = cron?.schedule.match(/^(\d+) ([\d,]+) \* \* \*$/);
+    const minute = match ? Number(match[1]) : NaN;
+    const hours = match ? match[2].split(",").map(Number) : [];
+    // Each run must target the period after the one it runs in, and every
+    // period must have a run in the hour before it starts.
+    const targets = hours.map((hour) =>
+      cardPoolPeriodAt(base + hour * 60 * 60_000 + minute * 60_000 + CARD_POOL_WARM_LEAD_MS),
+    );
+    expect(
+      cron !== undefined &&
+        hours.length === 4 &&
+        hours.every((hour, i) => targets[i] === cardPoolPeriodAt(base + hour * 60 * 60_000) + 1) &&
+        [0, 6, 12, 18].every((start) => hours.includes((start + 23) % 24)),
+      "vercel.json must run /api/cron/card-pool once in the last hour of each six-hour " +
+        `period, at a minute that plus the warm lead crosses into the next (got ${JSON.stringify(cron)})`,
+    );
+    expect(
+      CARD_POOL_SHARED_REVALIDATE_S * 1000 > period + CARD_POOL_WARM_LEAD_MS,
+      "a card-pool shared entry must outlive its period plus the warm lead, or it goes " +
+        "stale in use and pages start background refreshes that never land",
+    );
+    const route = readFileSync("src/app/api/cron/card-pool/route.ts", "utf8");
+    expect(
+      /export const dynamic\s*=\s*"force-dynamic"/.test(route) && /warmCardPool\(/.test(route),
+      "the card-pool cron route must be force-dynamic and call warmCardPool()",
+    );
+    expect(
+      /ttlFor:[\s\S]{0,200}value\.period\s*===\s*cardPoolPeriodAt\(Date\.now\(\)\)/.test(
+        readFileSync("src/db/queries/cards.ts", "utf8"),
+      ),
+      "cardPoolMemo must keep a pool only while its period is current, via ttlFor on value.period",
+    );
+  }
+
   // ---- arrays still decode without the driver's type lookup -------------
   // `fetch_types: false` (src/db/index.ts) means a raw `sql` array arrives as a
   // literal string. `summarise` would then iterate characters, and every key in
@@ -392,9 +440,18 @@ try {
     );
   }
   expect(
-    /sharedCache\(\s*readCardPool\b/.test(cardsSource),
+    /sharedCache\([\s\S]{0,200}readCardPool\(period\)/.test(cardsSource),
     "the card pool must be read through sharedCache (src/db/cache.ts): getCubeCards " +
       "hydrates from it, and per-instance reads of it were half of Supabase egress",
+  );
+  // `unstable_cache` keys on the callback's source text, which differs per
+  // bundle, so without a fixed toString a cron's write is never a page's hit.
+  expect(
+    /\.toString\s*=\s*\(\)\s*=>\s*"sharedCache"/.test(
+      readFileSync("src/db/cache.ts", "utf8").replace(/\/\/.*$/gm, ""),
+    ),
+    "sharedCache must give its unstable_cache callback a fixed toString, or entries a " +
+      "cron route writes are keyed differently from the ones pages read",
   );
   // An action's `revalidatePath(p)` expires every shared entry read while the
   // action re-renders (and, through a redirect, while its target renders),

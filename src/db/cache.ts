@@ -45,9 +45,10 @@ import { unstable_cache } from "next/cache";
  * plain tsx. That also keeps `resetCardPopularityMemo` meaningful for
  * `check:moderation`: under tsx there is no shared layer to outlive the reset.
  *
- * `key` must change whenever the shape of the value does. The cache can
- * outlive a deploy, and Next keys on the callback's source text, which does
- * not change when a column list it spreads changes in another place.
+ * `key` must change whenever the shape of the value does, **or whenever what
+ * `read` returns changes in meaning**. The cache can outlive a deploy, and
+ * `key` (plus the arguments) is the entry's whole identity: the callback's
+ * source text is deliberately left out of it, below.
  */
 export function sharedCache<A extends unknown[], T>(
   read: (...args: A) => Promise<T>,
@@ -56,21 +57,29 @@ export function sharedCache<A extends unknown[], T>(
 ): (...args: A) => Promise<T> {
   if (!process.env.NEXT_RUNTIME) return read;
 
-  return unstable_cache(
-    async (...args: A) => {
-      const value = await read(...args);
-      if (options.warnAboveBytes) {
-        const bytes = JSON.stringify(value).length;
-        if (bytes > options.warnAboveBytes) {
-          Sentry.captureMessage(
-            `shared cache entry ${key.join("/")} is ${bytes} bytes, nearing the 2 MB limit`,
-            "warning",
-          );
-        }
+  const cached = async (...args: A) => {
+    const value = await read(...args);
+    if (options.warnAboveBytes) {
+      const bytes = JSON.stringify(value).length;
+      if (bytes > options.warnAboveBytes) {
+        Sentry.captureMessage(
+          `shared cache entry ${key.join("/")} is ${bytes} bytes, nearing the 2 MB limit`,
+          "warning",
+        );
       }
-      return value;
-    },
-    key,
-    { revalidate: options.revalidate, tags: options.tags },
-  );
+    }
+    return value;
+  };
+  // `unstable_cache` keys on `cb.toString()` as well as `key`, and the same
+  // callback compiles to different text in different bundles: an imported
+  // binding is named per bundle (minified in production, layer-qualified by
+  // Turbopack in dev). So an entry a cron's route handler wrote was never
+  // found by a page, and every page read the database again at the top of
+  // each period. A fixed string makes `key` the entry's whole identity.
+  cached.toString = () => "sharedCache";
+
+  return unstable_cache(cached, key, {
+    revalidate: options.revalidate,
+    tags: options.tags,
+  });
 }

@@ -200,6 +200,10 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   its hour, held five minutes past it. **Vercel runs crons only on production
   deployments**, so locally, on a preview or after a missed run the first
   request of the hour reads it in the foreground: correct, just slower once.
+  **Until 22 December 2026 that fallback also ran every hour in production**,
+  because the cron's entry was keyed differently from the pages' (the
+  callback-text bug in [page-speed.md](page-speed.md)); popularity looked
+  fixed only because the foreground read is awaited in the page shell.
   `check:pool` holds the lead, the two-hour lifetime and the schedule together.
 - **The shared reader reports its own failures to Sentry**, because Next
   swallows a failed background refresh, and logs each real database read
