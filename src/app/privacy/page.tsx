@@ -40,7 +40,8 @@ const linkClass = "underline underline-offset-2 hover:text-ink";
  * when a constant changes and this list is the only thing tying them
  * together. "analytics" means the
  * Vercel Analytics component in the root layout plus the export events sent by
- * `recordExport` and `deck-export.tsx` (docs/monitoring.md lists them and their
+ * `recordExport` and `deck-export.tsx` and the `buy_click` event sent through
+ * `src/lib/buy-click.ts` (docs/monitoring.md lists them and their
  * properties, and the paragraph below must name every property), and the deletion section points
  * at the self-serve button on /settings — which must stay in step with it, since
  * promising a button that isn't built, or building one this page never mentions,
@@ -163,6 +164,13 @@ export default function PrivacyPolicy() {
             records how many players the file was sized for. A copied deck
             records whether it was the main deck or the sideboard. None of them
             names the cube or the account.
+          </p>
+          <p>
+            We also count presses of a TCGplayer Buy link or of Buy this cube.
+            Each records where on the site it was pressed (a card&rsquo;s page,
+            a card&rsquo;s details, or a cube) and what it opened (a product
+            page, a search, or a cube&rsquo;s main deck or whole list). It does
+            not record which card or cube, or who pressed it.
           </p>
           <p>
             We may also record technical error reports when something breaks, to

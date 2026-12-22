@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 
 import { BuyIcon } from "@/components/action-icons";
+import { trackBuyClick } from "@/lib/buy-click";
 import { massEntryText, tcgplayerAffiliateId, tcgplayerMassEntryForm } from "@/lib/buy-links";
 import type { BuyListEntry } from "@/lib/cube-cards";
 import { actionTile, btn, check, help, menu } from "@/lib/ui";
@@ -143,6 +144,7 @@ export function BuyCubeForm({
         target="_blank"
         rel="noopener noreferrer"
         onSubmit={() => {
+          trackBuyClick("cube", choice);
           // After the browser has taken the submit, not during it.
           if (onSent) setTimeout(onSent, 0);
         }}

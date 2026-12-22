@@ -6,7 +6,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { BrowseCard } from "@/db/queries/cards";
 import CardArt from "@/components/card-art";
 import { cardPageName, type CardPopularityView } from "@/lib/card-popularity";
-import { tcgplayerBuyUrl } from "@/lib/buy-links";
+import { trackBuyClick, type BuySurface } from "@/lib/buy-click";
+import { isTcgplayerProductId, tcgplayerBuyUrl } from "@/lib/buy-links";
 import { cardFull, cardThumb } from "@/lib/card-images";
 import { printingTreatment } from "@/lib/card-ids";
 import { domainDot } from "@/lib/domain-columns";
@@ -233,11 +234,26 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
  * edits live in this one. No disclosure line beside it: the owner's call on 17
  * December 2026, recorded with its tradeoff in docs/card-browser.md.
  */
-export function BuyOnTcgplayer({ productId, name }: { productId: number | null; name: string }) {
+export function BuyOnTcgplayer({
+  productId,
+  name,
+  surface,
+}: {
+  productId: number | null;
+  name: string;
+  /** Which `buy_click` surface this link is (src/lib/buy-click.ts). */
+  surface: Extract<BuySurface, "card_page" | "card_detail">;
+}) {
   const href = tcgplayerBuyUrl({ productId, name });
   if (!href) return null;
   return (
-    <a href={href} target="_blank" rel="sponsored noopener noreferrer" className={link}>
+    <a
+      href={href}
+      target="_blank"
+      rel="sponsored noopener noreferrer"
+      onClick={() => trackBuyClick(surface, isTcgplayerProductId(productId) ? "product" : "search")}
+      className={link}
+    >
       Buy on TCGplayer
     </a>
   );
@@ -456,7 +472,11 @@ export function CardDetail({
               carries it and check:buy-link has one place to look. */}
           {hasBuyLink && (
             <div className="mt-4 border-t border-line pt-4 text-sm">
-              <BuyOnTcgplayer productId={card.tcgplayerProductId} name={buyName} />
+              <BuyOnTcgplayer
+                productId={card.tcgplayerProductId}
+                name={buyName}
+                surface="card_detail"
+              />
             </div>
           )}
         </div>

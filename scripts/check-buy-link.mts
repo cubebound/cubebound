@@ -165,7 +165,7 @@ function checkAnchor(html: string, expected: { productId: number } | { search: s
   }
 }
 const renderLink = (productId: number | null) =>
-  renderToStaticMarkup(createElement(BuyOnTcgplayer, { productId, name }));
+  renderToStaticMarkup(createElement(BuyOnTcgplayer, { productId, name, surface: "card_page" }));
 {
   process.env[ENV] = AFFILIATE_ID;
   checkAnchor(render(card), { productId: PRODUCT_ID }, "CardDetail");
@@ -197,6 +197,42 @@ const renderLink = (productId: number | null) =>
   expect(
     /<BuyOnTcgplayer\b/.test(header),
     `${page} must render <BuyOnTcgplayer> in its <header>: the card page's Buy link (see docs/card-browser.md)`,
+  );
+  expect(
+    /<BuyOnTcgplayer\b[^>]*surface="card_page"/.test(header),
+    `${page} must pass surface="card_page" to <BuyOnTcgplayer>, or its buy_click events count as another surface`,
+  );
+}
+
+// ---- buy_click: every Buy surface counts, and the event stays anonymous ---
+// A click handler is not in rendered markup, so these read source, comments
+// stripped. The event's two properties are the most an event may carry, and
+// neither may name a card, cube or account (docs/monitoring.md).
+{
+  const strip = (file: string) =>
+    readFileSync(file, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
+      .replace(/\/\/.*$/gm, "");
+  const visuals = strip("src/components/card-visuals.tsx");
+  const buyLink = /export function BuyOnTcgplayer[\s\S]*?\n}\n/.exec(visuals)?.[0] ?? "";
+  expect(
+    /onClick=\{[^}]*trackBuyClick\(\s*surface,\s*isTcgplayerProductId\(productId\)/.test(buyLink),
+    "BuyOnTcgplayer must call trackBuyClick(surface, ...) on click, with its target from isTcgplayerProductId",
+  );
+  expect(
+    /<BuyOnTcgplayer\b[^>]*surface="card_detail"/.test(visuals),
+    'CardDetail must pass surface="card_detail" to <BuyOnTcgplayer>',
+  );
+  expect(
+    /onSubmit=\{[^}]*trackBuyClick\("cube",\s*choice\)/.test(strip("src/app/cube/[username]/[slug]/buy-cube.tsx")),
+    'BuyCubeForm must call trackBuyClick("cube", choice) when its form is submitted',
+  );
+  const event = strip("src/lib/buy-click.ts");
+  const call = /track\("buy_click",\s*\{([^}]*)\}\)/.exec(event)?.[1];
+  expect(
+    call !== undefined && call.split(",").map((key) => key.trim()).filter(Boolean).join(",") === "surface,target",
+    `buy_click must carry exactly { surface, target }, got ${JSON.stringify(call)}`,
   );
 }
 
