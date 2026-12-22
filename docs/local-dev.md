@@ -42,7 +42,7 @@ counts appear where you will actually look.
 
 **Restarting `npm run dev` does not clear the shared caches.** The dev server
 keeps Next's data cache on disk in `.next/cache/fetch-cache`, so the popularity
-snapshot (until the hour turns), card identities (an hour) and the card pool (six hours)
+snapshot (until the hour turns), card identities (an hour) and the card pool (until its six-hour period turns)
 survive a restart; the layering is in [page-speed.md](page-speed.md). After
 seeding cubes or syncing cards, delete that directory and then restart to see
 the new numbers or rows straight away.

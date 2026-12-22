@@ -1040,34 +1040,69 @@ export interface CardPool {
  * - Ordered by set and collector number, which is the order `getCubeCards`
  *   has always returned. Callers sort by `order`, never by comparing strings
  *   in JS, whose collation is not Postgres's.
- * - **Shared across instances for six hours** (`sharedCache`), then memoised
- *   in-process on the card-pool TTL. A production sync reaches cube pages
- *   within that, and a card synced in since is read directly by
- *   `getCubeCards`, so it never goes missing. About 1.2 MB as JSON against
- *   the cache's 2 MB limit; `warnAboveBytes` reports before a few more sets
- *   tip it over, at which point it would stop being cached, silently.
+ * - **Shared across instances per six-hour period** (`sharedCache`), then
+ *   memoised in-process on the card-pool TTL. A production sync reaches cube
+ *   pages within about six and a half hours, and a card synced in since is
+ *   read directly by `getCubeCards`, so it never goes missing. About 1.2 MB as
+ *   JSON against the cache's 2 MB limit; `warnAboveBytes` reports before a few
+ *   more sets tip it over, at which point it would stop being cached, silently.
+ *
+ * **Keyed by period and written ahead by a cron, never refreshed in place**,
+ * the way card popularity is (discovery.ts). Cube pages read the pool under
+ * `loading.tsx` and card pages under `<Suspense>`, where a stale entry's
+ * background refresh is frozen with the function and fails (src/db/cache.ts).
+ * When this entry simply expired every six hours, production logged two or
+ * three failed refreshes each time, as `CONNECT_TIMEOUT`, `EAUTHTIMEOUT`,
+ * `write ETIMEDOUT` and `statement timeout`, with the database idle and
+ * Supavisor waiting on the frozen client mid-handshake. Now
+ * `/api/cron/card-pool` (vercel.json) writes the next period's entry
+ * `CARD_POOL_WARM_LEAD_MS` before it begins, from a route handler, and the
+ * entry outlives its period (`CARD_POOL_SHARED_REVALIDATE_S`), so it is never
+ * stale while in use. Without the cron (locally, a preview, a missed run) the
+ * first request of the period reads it in the foreground: correct, just
+ * slower once.
  */
-async function readCardPool(): Promise<BrowseCard[]> {
+const CARD_POOL_PERIOD_MS = 6 * 60 * 60_000;
+export const CARD_POOL_WARM_LEAD_MS = 15 * 60_000;
+export const CARD_POOL_SHARED_REVALIDATE_S = 12 * 60 * 60;
+
+/** The six-hour period `ms` falls in, counted from the epoch (UTC 00/06/12/18). */
+export function cardPoolPeriodAt(ms: number): number {
+  return Math.floor(ms / CARD_POOL_PERIOD_MS);
+}
+
+async function readCardPool(period: number): Promise<BrowseCard[]> {
   // One line per real read, so the logs show how often the pool comes from the
   // database rather than the shared cache; docs/monitoring.md has the rate.
-  console.info("card pool: reading every card row from the database");
-  const rows = await db
-    .select({
-      ...browseColumns,
-      printingCount: sql<number>`(count(*) filter (where not ${retiredSetCode(cards.setCode)})
-        over (partition by ${cards.baseId}))::int`,
-    })
-    .from(cards)
-    .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
-  return rows as BrowseCard[];
+  console.info(`card pool: reading every card row from the database (period ${period})`);
+  try {
+    const rows = await db
+      .select({
+        ...browseColumns,
+        printingCount: sql<number>`(count(*) filter (where not ${retiredSetCode(cards.setCode)})
+          over (partition by ${cards.baseId}))::int`,
+      })
+      .from(cards)
+      .orderBy(cards.setCode, sql`length(${cards.collectorNo})`, cards.collectorNo, cards.id);
+    return rows as BrowseCard[];
+  } catch (error) {
+    // Next swallows a failed shared-cache refresh, so report it here.
+    Sentry.captureException(error);
+    throw error;
+  }
 }
 
 const readSharedCardPool = sharedCache(
-  readCardPool,
+  // The period is only a key: every period reads the same rows.
+  (period: number) => readCardPool(period),
   // The cache can outlive a deploy; a change to the columns must not be
   // served rows of the old shape.
-  ["card-pool", Object.keys(browseColumns).join(","), "v1"],
-  { revalidate: 6 * 60 * 60, tags: ["card-pool"], warnAboveBytes: 1_500_000 },
+  ["card-pool", Object.keys(browseColumns).join(","), "v2"],
+  {
+    revalidate: CARD_POOL_SHARED_REVALIDATE_S,
+    tags: ["card-pool"],
+    warnAboveBytes: 1_500_000,
+  },
 );
 
 /** Mirrors the first term of `canonicalFirst`: a name ending in a treatment. */
@@ -1093,17 +1128,54 @@ function pickRepresentatives(rows: readonly BrowseCard[]): Map<string, BrowseCar
   return new Map([...best].map(([key, { row }]) => [key, row]));
 }
 
-const cardPoolMemo = memoize(CARD_POOL_TTL_MS, async (): Promise<CardPool> => {
-  const rows = await readSharedCardPool();
-  return {
-    byId: new Map(rows.map((row) => [row.id, row])),
-    order: new Map(rows.map((row, index) => [row.id, index])),
-    representativeByKey: pickRepresentatives(rows),
-  };
+/**
+ * The indexed pool, kept in-process for `CARD_POOL_TTL_MS` while its period is
+ * current and not at all once it turns, so the next call asks for the new
+ * period's shared entry. A failed read serves the last good pool rather than
+ * failing every cube page: card rows hours old are still the right rows.
+ */
+const cardPoolMemo = memoize(
+  CARD_POOL_TTL_MS,
+  async (): Promise<{ period: number; pool: CardPool }> => {
+    const period = cardPoolPeriodAt(Date.now());
+    const rows = await readSharedCardPool(period);
+    return {
+      period,
+      pool: {
+        byId: new Map(rows.map((row) => [row.id, row])),
+        order: new Map(rows.map((row, index) => [row.id, index])),
+        representativeByKey: pickRepresentatives(rows),
+      },
+    };
+  },
+  {
+    ttlFor: (value) =>
+      value.period === cardPoolPeriodAt(Date.now()) ? CARD_POOL_TTL_MS : 0,
+    onStaleError: (error) => {
+      Sentry.captureException(error);
+      console.error("card pool refresh failed; serving the previous pool", error);
+    },
+  },
+);
+
+export async function getCardPool(): Promise<CardPool> {
+  return (await cardPoolMemo.get()).pool;
+}
+
+/**
+ * Write the shared entry for the period starting within
+ * `CARD_POOL_WARM_LEAD_MS` of now, so pages never have to. Called by the cron
+ * route; returns the period written. Memoised for a minute so a retried or
+ * doubled cron call costs one read at most.
+ */
+const cardPoolWarmMemo = memoize(60_000, async () => {
+  const period = cardPoolPeriodAt(Date.now() + CARD_POOL_WARM_LEAD_MS);
+  await readSharedCardPool(period);
+  return period;
 });
 
-export function getCardPool(): Promise<CardPool> {
-  return cardPoolMemo.get();
+export function warmCardPool(): Promise<number> {
+  return cardPoolWarmMemo.get();
 }
 
 /**

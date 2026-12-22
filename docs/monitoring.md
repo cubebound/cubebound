@@ -128,13 +128,13 @@
   actions may expire it that way); a burst at each deploy means the cache key
   churned ([page-speed.md](page-speed.md) has the last three).
 - **Each real card-pool read logs `card pool: reading every card row from the
-  database`**, for the same reason: it is the widest read on the site. The
-  shared entry lives six hours, so expect a handful a day, under whichever
-  cube or card page found it stale, plus one after a deploy that changes its
-  key. A read on an action's POST is the same regression as above. Many an
-  hour on cube paths would be the frozen-refresh pattern again, since cube
-  pages read the pool under `loading.tsx`; that is unverified, and would
-  want the cron treatment popularity got.
+  database (period N)`**, for the same reason: it is the widest read on the
+  site. Expect about 4 a day, at `:50` before each six-hour UTC period, under
+  `/api/cron/card-pool` ([page-speed.md](page-speed.md)). A read under a cube
+  or card page at a period's start means the cron missed; repeated ones there,
+  or `card pool refresh failed; serving the previous pool`, mean the
+  frozen-refresh pattern is back. A read on an action's POST is the same
+  regression as above, and a burst at each deploy the same key churn.
 - **Each real pick-stats read logs `pick quality: reading per-card human pick
   stats from the database`**, for the same reason. It is read when a
   draft starts or a Draftmancer file downloads, and shared for six hours, so

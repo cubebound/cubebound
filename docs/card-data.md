@@ -179,9 +179,9 @@ correction that lands through the sync (a fixed adapter mapping, a
 across by deploying.
 
 **A production sync does not reach every page at once.** Cube pages read card
-details from a pool shared across instances for six hours
-([page-speed.md](page-speed.md)), so a corrected field shows on them within
-about six hours plus one stale read while it refreshes; a card added by the
+details from a pool shared across instances per six-hour period and written
+ten minutes ahead ([page-speed.md](page-speed.md)), so a corrected field
+shows on them within about six and a half hours; a card added by the
 sync is read directly and shows at once. Card identities, which decide whether
 a card page exists, are shared for an hour, so a newly synced card's page can
 404 for up to that long. If either must clear sooner, purge the data cache in
