@@ -215,7 +215,7 @@ const renderLink = (productId: number | null) =>
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
       .replace(/\/\/.*$/gm, "");
   const visuals = strip("src/components/card-visuals.tsx");
-  const buyLink = /export function BuyOnTcgplayer[\s\S]*?\n}\n/.exec(visuals)?.[0] ?? "";
+  const buyLink = /export function BuyOnTcgplayer[\s\S]*?\r?\n}\r?\n/.exec(visuals)?.[0] ?? "";
   expect(
     /onClick=\{[^}]*trackBuyClick\(\s*surface,\s*isTcgplayerProductId\(productId\)/.test(buyLink),
     "BuyOnTcgplayer must call trackBuyClick(surface, ...) on click, with its target from isTcgplayerProductId",
