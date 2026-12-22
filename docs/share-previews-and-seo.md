@@ -149,7 +149,11 @@
   cards, and not the cube's name, address or owner) and that it and its
   network may set their own cookies. A change to `src/lib/buy-links.ts` that alters
   what a click sends, or adds a placement or a party, moves both and
-  `LAST_UPDATED` in the same commit.
+  `LAST_UPDATED` in the same commit. **The traffic runs the other way too**: the
+  same item says the affiliate network reports purchases made through our links
+  (when, how much, what was bought and our commission, but not who bought) and
+  that we keep none of the location details it includes, so a change to what
+  the Impact import stores ([monitoring.md](monitoring.md)) moves it as well.
 - **A cube's cover art is a card in that cube** (`cubes.cover_card_id`), picked
   on the settings page. Restricted to cards the cube holds, because a cover is
   meant to say what the cube *is* rather than be an arbitrary image slot.

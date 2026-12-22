@@ -9,7 +9,7 @@ export const metadata: Metadata = {
 };
 
 /** The date the wording below last changed. Update it when the policy does. */
-const LAST_UPDATED = "18 December 2026";
+const LAST_UPDATED = "22 December 2026";
 
 /** Where privacy requests go. Defined once — it appears four times below, and
  *  a policy that lists an address nobody reads is worse than no policy. */
@@ -208,7 +208,10 @@ export default function PrivacyPolicy() {
               button sends the names and counts of its cards, and nothing else:
               not the cube&rsquo;s name, address or owner. TCGplayer and its
               affiliate network may set their own cookies on their site, under
-              their own privacy policies.
+              their own privacy policies. In return, the affiliate network
+              tells us about purchases made through our links: when, how much,
+              what was bought and our commission. It does not tell us who
+              bought, and we keep none of the location details it includes.
             </li>
           </ul>
           <p>

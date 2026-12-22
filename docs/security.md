@@ -74,7 +74,24 @@ Audited before the first wide share. What was checked, and what it turned up.
   period's entry exists a call costs no database read at all: the most a
   caller can force is the read the cron pays anyway, a few minutes earlier
   than it would have run. If that changes, gate them on Vercel's `CRON_SECRET`
-  bearer header.
+  bearer header, as the third cron already is.
+- **`/api/cron/impact` is authenticated, unlike those two.** It writes to the
+  database and spends Impact's rate limit with our token, so the reasoning
+  above does not cover it: it requires Vercel Cron's `Authorization: Bearer
+  $CRON_SECRET`, compared in constant time, answers 401 to anything else, and
+  **refuses to run at all when `CRON_SECRET` is unset**, with a 500 and a
+  Sentry message, rather than falling open (with no Impact credentials
+  either, as in dev and previews, there is nothing to guard and it answers
+  204). The bearer check comes before any write, the `skipped` row included,
+  so an outside caller can never put a row in the database. **The Impact credentials,
+  `IMPACT_ACCOUNT_SID` and `IMPACT_AUTH_TOKEN`, are Secret values in Vercel's
+  Production environment only**: never Preview, never `.env.local`, never
+  `NEXT_PUBLIC_`. A Preview with them would import into whatever database it
+  points at, and unset is the designed state everywhere but production (the
+  import logs a skip and does nothing). The token is read-only, `GET` on
+  Actions, Clicks and Reports, and nothing in the import logs or throws a
+  response body or a request header, since bodies carry customer fields and
+  headers carry the token. `CRON_SECRET` is Production-only and Secret too.
 
 **Also fixed, after measuring rather than assuming:**
 - **The OG image routes are the most expensive unauthenticated endpoint** — a

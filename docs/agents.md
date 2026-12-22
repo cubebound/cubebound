@@ -34,8 +34,11 @@ remembering — nothing announces that an agent is missing until you try to spaw
 the size distribution including empty ones, accounts, active accounts (edited a cube or
 drafted in the last 7 and 30 days — there is no login timestamp, so browsing is invisible),
 drafts started and completed, drafts on the drafter's own cube versus someone else's,
-primer and maybeboard adoption, follows, clones, import sizes, and recent activity.
-**Read-only `select` and nothing else.**
+primer and maybeboard adoption, follows, clones, import sizes, recent activity, and
+last, affiliate performance from the Impact import: the last run's status, orders by
+state with sales and commission, and clicks and orders by surface ([monitoring.md](monitoring.md)).
+That section is guarded, so a database without migration `0016` reports it as missing
+and the rest still prints. **Read-only `select` and nothing else.**
 
 It exists because every product question before it was answered by scraping the public
 site — dozens of requests, and still blind to private cubes, empty cubes and drafts.
@@ -47,6 +50,12 @@ site — dozens of requests, and still blind to private cubes, empty cubes and d
   survives because the credential cannot write, not because the script promises not to.
   Never put a service key in it. Two scripts read it, this one and `prod-read`; nothing
   else should.
+- **The role reads a new table through default privileges, not a grant in the
+  migration.** Production's `pg_default_acl` has role `postgres` grant it `select` on
+  every table it creates in `public`, which is how `0016`'s tables became readable
+  with no manual grant (checked 22 December 2026). **That covers only tables created
+  by `postgres`**: a table another role creates is invisible to `stats` and
+  `prod-read` until someone grants it by hand.
 
 Dev and production hold completely different things — dev is full of artefacts from
 check scripts that create and delete accounts — so a dev figure is not a small version

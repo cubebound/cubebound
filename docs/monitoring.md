@@ -77,7 +77,9 @@
   `isTcgplayerProductId` in `buy-links.ts`, the same test `tcgplayerBuyUrl`
   uses, so the event cannot disagree with the link; for a cube, the list
   chosen, `main` or `all`. Vercel records the page path with it, as for a page
-  view, which the pathname reasoning above covers.
+  view, which the pathname reasoning above covers. **Vercel counts presses;
+  Impact counts the clicks that reached TCGplayer and the sales they made**,
+  and those are imported daily, under "Affiliate performance (Impact)" below.
 - **Server-side events need `VERCEL_WEB_ANALYTICS_ENDPOINT` set for Production
   to `https://cubebound.gg/_vercel/insights/event`.** `track` posts to that
   variable or else to `VERCEL_URL`, and in production `VERCEL_URL` is the
@@ -193,3 +195,66 @@
   fetching them carry no cookie and middleware could only pass them through.
   Sentry tracing is off on edge for this reason
   (`src/instrumentation.ts`); errors are still reported.
+
+## Affiliate performance (Impact)
+
+- **Impact, TCGplayer's affiliate network, is imported once a day by
+  `/api/cron/impact`** (vercel.json, migration `0016`) into four tables:
+  `affiliate_actions`, `affiliate_action_items`, `affiliate_clicks_daily` and
+  `affiliate_imports`. It answers what `buy_click` cannot: which clicks became
+  purchases, for how much, and what we earned. **Nothing a visitor loads reads
+  these tables**; they are read through `npm run stats -- --prod`, `prod-read`
+  and the cloud monitors ([agents.md](agents.md)). The figures they hold are
+  state, so none are written here.
+- **What is kept is an allowlist, and no raw payload is stored.** Per action (a
+  credited purchase): its id, state, event and locking dates, sale amount, our
+  commission (payout), currency and `subId1`–`subId3`. Per line item: SKU,
+  quantity and amount. Per Impact reporting day and `subId1`: a click count.
+  Impact's action and click records also carry customer location, IP and ids,
+  and a `jsonb` copy is how those would leak in. `normalise.ts` reads named
+  fields rather than copying an object and deleting what we do not want, so a
+  field Impact adds later never arrives; a `subId` not shaped like ours is
+  stored as null, so it cannot carry free text in; and the click export is
+  summed in memory and dropped, so no raw click row is ever kept.
+- **The field names are unconfirmed.** They follow Impact's partner API
+  reference (version 16), not a response from our account: as of 22 December
+  2026 the import has not run against the real account. A spike script will
+  confirm them, and this bullet then says which are confirmed. Until then a
+  wrong name surfaces as a skipped-actions warning, a click-export header
+  warning or a column that is always null, not as an error.
+- **It runs at 14:20 UTC**: 6:20 or 7:20 Pacific depending on daylight saving,
+  so before the 8am Pacific production monitor in both halves of the year and
+  that monitor reads today's import, and clear of `:50`, where the two
+  cache-warming crons run.
+- **Actions are re-read 90 days back and upserted every run**, because an
+  action's state and amounts change after the fact (approved, reversed,
+  adjusted) until it locks. After writing, the run counts actions older than
+  the window that are still unlocked; any at all means their later changes
+  will never be read, so it logs a warning and sends a Sentry warning, and the
+  window wants widening. **Items are fetched only for an action that is new,
+  changed amount or has none yet**, one request each and at most 200 a run;
+  the rest wait a day, and the run's `error` says how many were deferred.
+  **Clicks are re-read 7 days back** from Impact's asynchronous ClickExport
+  job and upserted, so late or de-duplicated clicks settle.
+- **A click day is Impact's reporting day, not a UTC day**, so it will not
+  line up exactly with a day of `buy_click` in Vercel.
+- **A SKU is not a `cards.tcgplayer_product_id`.** A TCGplayer SKU is per
+  printing and condition, a product id per printing, so items do not join to
+  `cards`; naming the card bought needs a SKU-to-product mapping we do not have.
+- **Read freshness from `affiliate_imports`, never from the absence of
+  errors.** Every run writes one row unless it is refused: `ok`;
+  `partial` when the clicks failed and the actions were still saved (the click
+  overlap repairs those days on a later run); `failed` with the stage and a
+  short message, never a response body; or `skipped` when the credentials are
+  unset, recorded in production only, since dev and previews have none by
+  design. Without it, "no sales" and "the import is dead" look identical. **A
+  day with no row at all means the cron never ran or was refused** (401, or
+  500 for an unset `CRON_SECRET`, see [security.md](security.md)), since those
+  write nothing.
+- **Its log lines**, in Vercel's runtime logs under `/api/cron/impact`:
+  `impact import: N actions (window from …), M items for K actions, D click
+  days, status S` on a run that wrote; `impact import:
+  IMPACT_ACCOUNT_SID/IMPACT_AUTH_TOKEN not set, skipping`; `impact import
+  failed <stage>`; and three warnings: actions skipped for missing fields
+  (field *names* only, never values), a click export with no recognisable
+  date column (its header only), and actions before the window still unlocked.

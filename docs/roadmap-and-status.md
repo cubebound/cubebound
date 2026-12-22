@@ -200,6 +200,18 @@ written here, with its date.
     page ever found an entry a cron wrote. Merged `786ee05` on 22 December
     2026, no migration. See [page-speed.md](page-speed.md) and
     [monitoring.md](monitoring.md).
+6v. A daily import of Impact's affiliate data, approved by the owner on 22
+    December 2026 together with its migration, which lifts the parking of
+    "anything needing a migration" below for this item only. It follows 6u,
+    the `subId1` tagging, whose surfaces it splits clicks and orders by.
+    `/api/cron/impact` writes the actions, their items and daily click counts
+    to the `affiliate_*` tables, and `npm run stats` reports them. **Migration
+    `0016`**: applied to dev, not yet to production. Going live is, in order:
+    apply `0016` to production by hand, set `CRON_SECRET` in Vercel
+    Production, merge, then run the cron once from Vercel's Crons tab and read
+    `affiliate_imports` through `prod-read`. See "Affiliate performance (Impact)" in
+    [monitoring.md](monitoring.md) and the cron bullets in
+    [security.md](security.md).
 
 **Next**
 

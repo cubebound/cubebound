@@ -248,6 +248,81 @@ try {
   row("cubes created in the last 7 days", activity.created_7);
   row("cubes created in the last 30 days", activity.created_30);
 
+  // --- affiliate (Impact) ----------------------------------------------------
+  /**
+   * Last, and guarded, because it reads tables a database may not have yet
+   * (migration 0016 before it is applied) and a missing table or grant must
+   * never take down the rest of the report. Written daily by /api/cron/impact;
+   * see "Affiliate performance (Impact)" in docs/monitoring.md. Dev has no
+   * Impact credentials, so there it is empty by design. Click days are
+   * Impact's reporting days, not UTC.
+   */
+  heading("Affiliate (Impact)");
+  try {
+    const [{ present }] = await sql<{ present: boolean }[]>`
+      select to_regclass('public.affiliate_imports') is not null as present
+    `;
+    if (!present) {
+      row("not migrated here (0016)", "-");
+    } else {
+      const [last] = await sql<{ at: string | null; status: string | null; error: string | null }[]>`
+        select to_char(started_at at time zone 'utc', 'YYYY-MM-DD HH24:MI') || ' UTC' as at, status, error
+        from affiliate_imports order by started_at desc limit 1
+      `;
+      row("last import", last?.status ?? "never", last ? `${last.at}${last.error ? `, ${last.error}` : ""}` : "");
+
+      const actions = await sql<
+        { period: string; state: string; n: number; amount: number; payout: number }[]
+      >`
+        select p.period, a.state, count(*)::int as n,
+               coalesce(sum(a.amount), 0)::float8 as amount,
+               coalesce(sum(a.payout), 0)::float8 as payout
+        from (values ('7 days', interval '7 days'), ('30 days', interval '30 days')) as p(period, span)
+        join affiliate_actions a on a.event_date > now() - p.span
+        group by p.period, a.state order by p.period desc, a.state
+      `;
+      heading("Affiliate orders by state (sale amount, our commission)");
+      if (actions.length === 0) row("no orders in the last 30 days", 0);
+      for (const a of actions) {
+        row(`${a.period}: ${a.state.toLowerCase()}`, a.n, `$${a.amount.toFixed(2)} sales, $${a.payout.toFixed(2)} commission`);
+      }
+
+      const bySurface = await sql<
+        { surface: string; clicks_7: number; clicks_30: number; orders_30: number; payout_30: number }[]
+      >`
+        with clicks as (
+          select sub_id1 as surface,
+                 sum(clicks) filter (where day > current_date - 7)::int as clicks_7,
+                 sum(clicks)::int as clicks_30
+          from affiliate_clicks_daily where day > current_date - 30 group by 1
+        ), orders as (
+          select coalesce(sub_id1, '') as surface, count(*)::int as orders_30,
+                 coalesce(sum(payout), 0)::float8 as payout_30
+          from affiliate_actions
+          where event_date > now() - interval '30 days' and state <> 'REVERSED'
+          group by 1
+        )
+        select coalesce(c.surface, o.surface) as surface,
+               coalesce(c.clicks_7, 0) as clicks_7, coalesce(c.clicks_30, 0) as clicks_30,
+               coalesce(o.orders_30, 0) as orders_30, coalesce(o.payout_30, 0) as payout_30
+        from clicks c full join orders o on o.surface = c.surface
+        order by clicks_30 desc
+      `;
+      heading("Affiliate by surface (clicks 7d / 30d, orders and commission 30d, not reversed)");
+      if (bySurface.length === 0) row("no clicks or orders recorded", 0);
+      for (const s of bySurface) {
+        const rate = s.clicks_30 > 0 ? ` (${((100 * s.orders_30) / s.clicks_30).toFixed(1)}% of clicks)` : "";
+        row(
+          s.surface || "(no surface)",
+          s.clicks_30,
+          `${s.clicks_7} in 7d; ${s.orders_30} orders${rate}, $${s.payout_30.toFixed(2)} commission`,
+        );
+      }
+    }
+  } catch (error) {
+    row("unreadable", "-", error instanceof Error ? error.message.slice(0, 80) : "");
+  }
+
   console.log("");
 } finally {
   await sql.end();

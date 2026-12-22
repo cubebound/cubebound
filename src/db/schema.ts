@@ -1,8 +1,10 @@
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
+  numeric,
   pgEnum,
   pgTable,
   primaryKey,
@@ -310,3 +312,71 @@ export const cubeFollows = pgTable(
 );
 
 export type CubeFollow = typeof cubeFollows.$inferSelect;
+
+/* ── Affiliate performance, imported from Impact ──────────────────────────
+   Written once a day by /api/cron/impact (migration 0016). No raw payload is
+   kept: Impact's records carry customer fields. See "Affiliate performance
+   (Impact)" in docs/monitoring.md. */
+
+/** A credited purchase. Re-imported over a window, since its state changes. */
+export const affiliateActions = pgTable(
+  "affiliate_actions",
+  {
+    actionId: text("action_id").primaryKey(),
+    state: text("state").notNull(),
+    eventDate: timestamp("event_date", { withTimezone: true }).notNull(),
+    lockingDate: timestamp("locking_date", { withTimezone: true }),
+    amount: numeric("amount", { precision: 12, scale: 2 }),
+    payout: numeric("payout", { precision: 12, scale: 2 }),
+    currency: text("currency"),
+    /** The surface, from BUY_SURFACES (src/lib/buy-links.ts). */
+    subId1: text("sub_id1"),
+    subId2: text("sub_id2"),
+    subId3: text("sub_id3"),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("affiliate_actions_event_date_idx").on(table.eventDate)],
+);
+
+/** What a purchase contained. A SKU does not join to `cards`. */
+export const affiliateActionItems = pgTable(
+  "affiliate_action_items",
+  {
+    actionId: text("action_id")
+      .notNull()
+      .references(() => affiliateActions.actionId, { onDelete: "cascade" }),
+    line: integer("line").notNull(),
+    sku: text("sku"),
+    quantity: integer("quantity"),
+    amount: numeric("amount", { precision: 12, scale: 2 }),
+  },
+  (table) => [primaryKey({ columns: [table.actionId, table.line] })],
+);
+
+/** Clicks per Impact reporting day and surface; '' is no surface. */
+export const affiliateClicksDaily = pgTable(
+  "affiliate_clicks_daily",
+  {
+    day: date("day").notNull(),
+    subId1: text("sub_id1").notNull().default(""),
+    clicks: integer("clicks").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.day, table.subId1] })],
+);
+
+/** One row per import run, so a dead import is visible, not silent. */
+export const affiliateImports = pgTable(
+  "affiliate_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }).notNull().defaultNow(),
+    status: text("status").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }),
+    actionsUpserted: integer("actions_upserted").notNull().default(0),
+    itemsWritten: integer("items_written").notNull().default(0),
+    clickDays: integer("click_days").notNull().default(0),
+    error: text("error"),
+  },
+  (table) => [index("affiliate_imports_started_at_idx").on(table.startedAt)],
+);

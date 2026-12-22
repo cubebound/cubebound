@@ -313,7 +313,7 @@ job.
 | `draftmancer.txt`, `deck-export.ts` | [docs/exports.md](docs/exports.md) |
 | `pack.png`, `src/lib/pack-image/` | [docs/crack-a-pack.md](docs/crack-a-pack.md) |
 | `opengraph-image`, robots, sitemap, canonicals, titles, `/privacy` | [docs/share-previews-and-seo.md](docs/share-previews-and-seo.md) |
-| Sentry, Vercel Analytics, quota headroom, Supabase egress | [docs/monitoring.md](docs/monitoring.md) |
+| Sentry, Vercel Analytics, quota headroom, Supabase egress, the Impact import, `/api/cron/impact` | [docs/monitoring.md](docs/monitoring.md) |
 | Sign-in, OAuth, `/welcome`, sessions, `middleware.ts` | [docs/auth.md](docs/auth.md) |
 | Admin, hide, suspend, delete an account | [docs/moderation.md](docs/moderation.md) |
 | The schema, a migration, a raw `sql` fragment | [docs/database.md](docs/database.md) |

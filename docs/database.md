@@ -26,7 +26,18 @@ drafts        id, cube_id, drafter_id, seed, config jsonb, packs jsonb, seats,
               human_seat, status ('active'|'complete'), created_at, updated_at
 draft_picks   pk (draft_id, round, pick_number, seat), card_id, board, created_at
 cube_follows  pk (user_id, cube_id), created_at    -- both FKs cascade
+affiliate_actions       action_id pk (Impact's), state, event_date (indexed), locking_date,
+                        amount, payout, currency, sub_id1, sub_id2, sub_id3, imported_at
+affiliate_action_items  pk (action_id, line), sku, quantity, amount  -- FK cascades
+affiliate_clicks_daily  pk (day, sub_id1 ('' for none)), clicks
+affiliate_imports       id, started_at (indexed), finished_at,
+                        status ('ok'|'partial'|'failed'|'skipped', text), window_start,
+                        actions_upserted, items_written, click_days, error
 ```
+
+The four `affiliate_*` tables reference no app table and are written only by
+the Impact import; what they keep, and what they deliberately leave out, is in
+[monitoring.md](monitoring.md).
 
 `cubes.cover_card_id → cards.id` (nullable, `ON DELETE SET NULL`) is the card
 whose art represents the cube. A card leaving the pool clears the cover; it must
@@ -47,7 +58,10 @@ section (merging capped at 99, one unattributed `copy_moved` per row, no
 (**production must have it before the code deploys**: `browseColumns` selects
 it and nearly every card query spreads `browseColumns`, so deploying first
 fails `/cards`, cube pages and the editor with "column does not exist", not
-just the buy link; a Preview pointed at production needs it too).
+just the buy link; a Preview pointed at production needs it too) ·
+`0016` the four `affiliate_*` tables (+ RLS); nothing a visitor loads reads
+them, so deploying first breaks no page, but `/api/cron/impact` fails every
+day until production has them, so apply it before the merge.
 
 Migrations are applied **per environment and by hand** — see [environments.md](environments.md).
 A migration in a merged branch is not live until production is migrated.
