@@ -7,10 +7,9 @@
  * than copying an object and deleting what we do not want, is what keeps
  * those out of the database however Impact's payload grows.
  *
- * Field names are Impact's (API version 16), from its partner API reference.
- * Until a run against the real account has confirmed them, treat them as
- * expected rather than known (docs/monitoring.md says which are confirmed).
- * Anything optional that is missing becomes null. A record missing what a row
+ * Field names are Impact's (API version 16). The action and item fields were
+ * confirmed against our account on 22 December 2026; the click export's CSV
+ * columns were not (docs/monitoring.md keeps that list). Anything optional that is missing becomes null. A record missing what a row
  * cannot exist without (an action's Id or EventDate) is skipped and counted,
  * and the caller logs the missing field *names*, never values.
  */
@@ -132,17 +131,18 @@ export function nextPage(page: unknown): string | null {
   return next && next.startsWith("/Mediapartners/") ? next : null;
 }
 
-/** The line items of one action, from `/Actions/<id>/Items`. */
+/**
+ * The line items of one action, from `/Actions/<id>/Items`. Impact lists them
+ * under `ActionItems`, each with its money in `SaleAmount`. Its `ItemName`
+ * and `Category` are not read: the SKU is enough to identify the product.
+ */
 export function normaliseItems(response: unknown): ItemRow[] {
-  if (!isObject(response)) return [];
-  const list = Array.isArray(response.Items)
-    ? response.Items
-    : (Object.values(response).find(Array.isArray) ?? []);
+  const list = isObject(response) && Array.isArray(response.ActionItems) ? response.ActionItems : [];
   return (list as unknown[]).filter(isObject).map((item, line) => ({
     line,
     sku: text(item.Sku),
     quantity: whole(item.Quantity),
-    amount: money(item.Amount ?? item.SaleAmount),
+    amount: money(item.SaleAmount),
   }));
 }
 

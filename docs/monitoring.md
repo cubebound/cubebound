@@ -216,12 +216,16 @@
   field Impact adds later never arrives; a `subId` not shaped like ours is
   stored as null, so it cannot carry free text in; and the click export is
   summed in memory and dropped, so no raw click row is ever kept.
-- **The field names are unconfirmed.** They follow Impact's partner API
-  reference (version 16), not a response from our account: as of 22 December
-  2026 the import has not run against the real account. A spike script will
-  confirm them, and this bullet then says which are confirmed. Until then a
-  wrong name surfaces as a skipped-actions warning, a click-export header
-  warning or a column that is always null, not as an error.
+- **Which field names are confirmed.** A read-only spike against our account
+  on 22 December 2026 confirmed every action field the import reads (`Id`,
+  `State`, `EventDate`, `LockingDate`, `Amount`, `Payout`, `Currency`,
+  `SubId1`-`3`, all strings) and the item fields (`ActionItems` holding `Sku`,
+  `Quantity`, `SaleAmount`). It also found that `/Actions` refuses a date range
+  over 45 days, which is why the import asks in 30-day chunks, and that
+  `LockingDate` fell 37 days after `EventDate`, inside the 90-day re-read
+  window. Still unconfirmed: the click export's job `Status` values and its
+  CSV column names. A wrong one there surfaces as a click-export warning and a
+  `partial` run, not as an error.
 - **It runs at 14:20 UTC**: 6:20 or 7:20 Pacific depending on daylight saving,
   so before the 8am Pacific production monitor in both halves of the year and
   that monitor reads today's import, and clear of `:50`, where the two

@@ -30,7 +30,7 @@ export const maxDuration = 120;
 const DAY = 86_400_000;
 /** Actions are re-read this far back: their state changes until they lock. */
 const ACTION_WINDOW_DAYS = 90;
-/** Impact is asked for actions a chunk at a time, in case it caps a range. */
+/** Impact is asked for actions a chunk at a time: it refuses a range over 45 days. */
 const ACTION_CHUNK_DAYS = 30;
 const MAX_PAGES = 50;
 /** Item fetches per run, one request each; anything left waits a day. */
