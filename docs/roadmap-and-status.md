@@ -14,8 +14,9 @@ preview exactly what matched, then commit.
 
 **Solo bot drafting has shipped, and its settings are configurable** — choose
 seats, packs, pack size and reserved legend/battlefield slots, then draft
-against bots. Milestone B made the bots smarter; milestone C adds the post-draft
-deck builder. See [draft.md](draft.md).
+against bots. Milestone B made the bots smarter. Milestone C, a deck builder
+over the drafted pool, is not built and is parked below. See
+[draft.md](draft.md).
 
 **Export to Draftmancer has shipped** — any cube downloads as a Draftmancer
 Custom Card List, so eight people can draft it in a browser. It is not a
@@ -42,6 +43,24 @@ card's detail box. See [card-browser.md](card-browser.md).
 cubes, chosen by the query rather than by hand, alongside the most-cubed cards
 and the recently updated cubes. See "Landing page" in
 [discovery.md](discovery.md).
+
+**Buying cards has shipped** — every card's detail box and its own page carry
+a "Buy on TCGplayer" affiliate link to the card's product, and a cube's Buy
+button sends its main deck or the whole cube to TCGplayer's Mass Entry. See
+"Buying a card from the detail box" and "Buying a whole cube" in
+[card-browser.md](card-browser.md).
+
+## The owner's priorities
+
+Stated by the owner on 22 December 2026, in this order. They are what a new
+item is weighed against; they do not reorder the list below, which only the
+owner does.
+
+1. **Speed and usability are the differentiator** against the other cube
+   sites.
+2. **Affiliate revenue is to cover hosting**, there having been no donations
+   yet as of that date.
+3. **Growth comes from social posts.**
 
 ## Build order
 

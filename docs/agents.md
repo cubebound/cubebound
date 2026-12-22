@@ -42,8 +42,9 @@ site — dozens of requests, and still blind to private cubes, empty cubes and d
 
 - `npm run stats` reads `.env.local` (dev). This is the default and the safe one.
 - `npm run stats -- --prod` reads `.env.production.readonly`, which holds a Postgres
-  role granted `select` and nothing else. **That file is how production data is reached
-  and the only sanctioned way**: the rule that local work cannot write to production
+  role granted `select` and nothing else. **That file is how a script reaches production
+  data, and the only sanctioned way for one** (the connectors below are not scripts,
+  and do not share its guarantee): the rule that local work cannot write to production
   survives because the credential cannot write, not because the script promises not to.
   Never put a service key in it. Two scripts read it, this one and `prod-read`; nothing
   else should.
@@ -118,3 +119,43 @@ authenticate** — that cannot be done from a non-interactive session.
 **`data` cannot answer them.** It has no MCP tools, and its read-only guarantee
 is the database role's credentials, which says nothing about an OAuth session to
 Vercel; widening it is the owner's call, not one to make while doing something else.
+
+### Connectors outside `.mcp.json`
+
+Claude sessions here also use connectors attached to the claude.ai account
+rather than declared in the repo, so nothing in `.claude/` shows them:
+
+- **The Supabase connector reaches dev and production, with write access**
+  (`execute_sql`). On 18 December 2026 it applied `0015` to production, on the
+  owner's explicit approval; how a migration may go that way is in
+  [environments.md](environments.md#migrations).
+- **The Vercel MCP can write, not only read.** It has changed production
+  environment variables and project settings, each with the owner's approval.
+  A redeploy through it can stop at a 2FA prompt that only the owner can
+  answer.
+- **Gmail and Claude in Chrome** are also in use.
+
+**None of these is covered by the read-only role's guarantee**: they are OAuth
+sessions with whatever the account can do. **A production write through any of
+them needs the owner's explicit approval for that action**, given for it and not
+inferred from approval of something nearby.
+
+### Scheduled cloud tasks
+
+Two Claude tasks have run on a schedule since 22 December 2026. They are
+configured at claude.ai/code/routines, outside the repo, and **their prompts
+live there too, so a change here that alters what "healthy" means (a log line
+in [monitoring.md](monitoring.md), a check, a cron) should be checked against
+them.**
+
+- **A daily production monitor, at 8am America/Los_Angeles.** It reads Sentry,
+  Vercel and production Supabase read-only and emails the owner each run. It may
+  fix a small problem, only on a `monitor/*` branch with a pull request, and
+  never merges; **those PRs still need the local manual gate before merging**,
+  because the task cannot run it. Its production reads may include `SELECT`s on
+  the `affiliate_*` tables, wrapped in a read-only transaction.
+- **A weekly product review, Mondays at 8:30am Pacific.** It writes no code and
+  emails suggestions, an affiliate section and draft social posts. Its
+  production reads are aggregate `SELECT`s wrapped in `begin; set transaction
+  read only; … rollback;`, **which only its prompt enforces**: it is not the
+  read-only role.

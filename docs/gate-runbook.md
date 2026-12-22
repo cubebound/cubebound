@@ -98,7 +98,8 @@ dev Supabase. Before believing such a failure, check the page it fetches answers
 at all (`/cards` in ~600ms is healthy); a socket abort against a responsive
 server is the environment, not the code.
 
-**A long gate session poisons two things, and both look like code failures.**
+**A long gate session poisons the browser and the dev server, and both look
+like code failures.**
 Between them these cost an hour of misdiagnosis once, so check them before
 believing any gate result late in a sitting.
 
@@ -139,6 +140,19 @@ believing any gate result late in a sitting.
   the diagnostic** — a fast `check:pool` beside a hanging `/cards` means the
   server's pool, not the database. A fresh server takes `/cards` back to ~150ms
   warm.
+- **Stopping a background `npm run dev` from Claude's TaskStop kills only the
+  npm wrapper.** Its `node` child (`start-server.js`) keeps port 3000 and keeps
+  serving the code it started with, so the next server cannot bind and the
+  checks run against stale code. Seen on 5 and 13 December 2026 as
+  `check:discovery` 500s. Find the process listening on 3000 and stop that one
+  PID, `Get-NetTCPConnection -LocalPort 3000 -State Listen` giving its
+  `OwningProcess`. **Never kill by matching the project path**: a gate run
+  once did, and took unrelated processes with it, the same mistake as killing
+  every `chrome.exe` above.
+- **Do not start another headless Chrome on 9222 while the gate may run.** On
+  18 December 2026 a Chrome a session had started for its own use on 9222
+  collided with the gate agent's. Use another port for anything outside the
+  gate.
 
 Two hypotheses that felt obvious and were both wrong, recorded so they are not
 re-run: GoTrue was **not** rate-limiting `getUser()` (40 sequential calls, 40

@@ -130,6 +130,13 @@
   `Emulation.setDeviceMetricsOverride` over CDP against a headless Chrome on
   :9222 — `openPage` in `scripts/lib/chrome.ts` is the driver the checks use — and assert
   `scrollWidth === clientWidth` rather than eyeballing it.
+- **A single-column grid holding truncated text needs `grid-cols-1`.** Without
+  it the column is an implicit track, which is sized to its content, and a
+  `truncate` child is `nowrap`, so the track grows to the text's full width and
+  the ellipsis never appears. That ran the home page's Your cubes strip past a
+  phone's screen and scrolled the whole page sideways. `grid-cols-1` is
+  `minmax(0, 1fr)`, which holds the track to its container and lets the text
+  clip.
 - **The nav's section links carry a current-page indicator**, which is why
   `src/app/nav-links.tsx` is a client component in an otherwise server-rendered
   layout: the active section is a function of the URL and only `usePathname`

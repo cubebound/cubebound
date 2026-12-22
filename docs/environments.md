@@ -16,10 +16,16 @@ the CDP driver, imports nothing for the same reason.
 ### Migrations
 
 Migrations run manually and separately per environment. `npm run db:migrate`
-against dev is part of normal development; production is migrated deliberately
-by the owner at merge time. Card data reaches production the same way, by
-running the sync against it rather than by deploying; when a sync or a card
-data script has to run relative to a deploy is in [card-data.md](card-data.md).
+against dev is part of normal development; production is migrated deliberately,
+never as a side effect, by one of two paths. The owner runs it at merge time; or,
+since 18 December 2026, Claude applies it through the Supabase connector
+([agents.md](agents.md)), **only with the owner's explicit approval for that
+migration, one migration at a time**, and then confirms the object it creates
+exists in production's schema, as the bullet below describes. `0015` went that
+way. Card data reaches production by running the sync against it rather than
+by deploying, and that stays the owner's job, from their own machine; when a
+sync or a card data script has to run relative to a deploy is in
+[card-data.md](card-data.md).
 
 Prefer `db:migrate` (versioned files) over `db:push` (diffs the schema and can
 drop columns). `db:generate` writes a migration from a schema diff — useful as a
@@ -55,6 +61,26 @@ production sync from it overwrites them.
 That history is worth knowing because git does not record it: a migration file
 present in the repo says nothing about which project has run it. Confirm
 production's state before assuming a migration still needs applying there.
+
+### What a preview deployment can reach
+
+**A preview has no database.** Since 22 December 2026 Vercel's `DATABASE_URL`
+is scoped to Production only, and Preview carries its own plain placeholder,
+`postgresql://preview:preview@127.0.0.1:5432/preview_has_no_database`, the same
+shape as CI's. Until then Preview inherited production's value, so drafting or
+editing on a preview URL wrote production rows. A preview still builds, for
+the reason CI's build does ([checks.md](checks.md#what-ci-runs)), and any page
+that queries fails at request time rather than reaching a database. **Giving
+Preview a real `DATABASE_URL` again undoes that.**
+
+**Its auth and error reporting are still production's.**
+`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and
+`NEXT_PUBLIC_SENTRY_DSN` are set for both Production and Preview, so signing in
+on a preview talks to production's Supabase auth, and a preview's errors reach
+production's Sentry project, tagged `preview` through `VERCEL_ENV`. That is why
+local `npm run dev`, not a preview, is where to test. Vercel's dashboard is the
+authority on which scopes a variable carries; check it there before relying on
+this paragraph.
 
 ### Keeping dev awake
 

@@ -188,7 +188,8 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   popularity under `<Suspense>`, where a stale entry's background refresh is
   frozen and fails ([page-speed.md](page-speed.md)), so each request after it
   tried again: production ran the read four to six times an hour, about 67 a
-  day, mostly on `/` for Sentry's uptime monitor. Two earlier fixes, refusing a
+  day, mostly on `/` for Sentry's uptime monitor, which then loaded it every
+  minute (its interval now is in [monitoring.md](monitoring.md)). Two earlier fixes, refusing a
   stale value (about 85 a day) and then holding it for thirty seconds, treated
   the symptom. Now `/api/cron/card-popularity` (vercel.json, at `:50`) calls
   `warmCardPopularity`, which writes the entry for the hour beginning within

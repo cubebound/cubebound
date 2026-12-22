@@ -132,12 +132,12 @@ the original address, which is luck rather than design. Create, use, delete.
 its contents, and never suggest changing it as a fix.** If a task appears to
 require production credentials, stop and say so rather than reaching for them.
 
-**A preview deployment is not automatically a dev environment.** Vercel injects
-whichever environment variables are configured for Preview, and unless those
-point at `cubebound-dev`, a preview build talks to the **production** database
-— so drafting on a preview URL would write production rows. Local
-`npm run dev` is the safe place to test; check Vercel's Preview environment
-variables before relying on a preview URL.
+**A preview deployment is not a dev environment.** A preview has no database
+at all, so it cannot write production rows, but
+its Supabase auth variables are still production's, so signing in on a preview
+URL signs in to **production**. Local `npm run dev` is the place to test. What
+Preview carries, and what would undo it, is in
+[docs/environments.md](docs/environments.md#what-a-preview-deployment-can-reach).
 
 ### Shipping
 
