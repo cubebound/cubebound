@@ -210,7 +210,10 @@ export default function PrivacyPolicy() {
               button sends the names and counts of its cards, and nothing else:
               not the cube&rsquo;s name, address or owner. TCGplayer and its
               affiliate network may set their own cookies on their site, under
-              their own privacy policies.
+              their own privacy policies. In return, the affiliate network
+              tells us about purchases made through our links: when, how much,
+              what was bought and our commission. It does not tell us who
+              bought, and we keep none of the location details it includes.
             </li>
           </ul>
           <p>

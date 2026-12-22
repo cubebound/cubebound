@@ -26,6 +26,10 @@ drop columns). `db:generate` writes a migration from a schema diff — useful as
 starting point, but most migrations here are hand-written so the RLS statement
 and the comment explaining *why* travel with the DDL.
 
+**Apply a production migration as `postgres`.** A new table is readable by the
+production read-only role only if `postgres` created it, through that role's
+default privileges; how, and what happens otherwise, is in [agents.md](agents.md).
+
 - **What production has applied is read from production's schema, not from
   this doc or from its migration ledger.** Look for the object the migration
   creates: for an index, `select indexname from pg_indexes where tablename =

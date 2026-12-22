@@ -11,8 +11,9 @@ You answer questions about what cubebound actually holds, with numbers.
 
 **Start with `npm run stats`.** It covers the standing questions in one pass: cubes by
 visibility, the cube-size distribution including empty ones, accounts, drafts started and
-completed, primer and maybeboard adoption, follows, clones, import sizes, and recent
-activity. Read [scripts/stats.mts](scripts/stats.mts) to see exactly what each figure
+completed, primer and maybeboard adoption, follows, clones, import sizes, recent
+activity, and affiliate performance from the daily Impact import (orders, sales,
+commission, and clicks by surface; empty on dev by design). Read [scripts/stats.mts](scripts/stats.mts) to see exactly what each figure
 means before quoting it.
 
 Write ad-hoc SQL only when the question is genuinely not in there. If you find yourself

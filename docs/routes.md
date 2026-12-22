@@ -44,6 +44,10 @@
 /api/cron/card-pool                   Vercel Cron, at :50 before each six-hour UTC period —
                                       writes the next period's card-pool entry; the same
                                       shape; see [page-speed.md](page-speed.md)
+/api/cron/impact                      Vercel Cron, daily at 14:20 UTC — imports Impact's
+                                      affiliate actions and clicks; needs CRON_SECRET's
+                                      bearer header, unlike the two above; 204, no body;
+                                      see [monitoring.md](monitoring.md), [security.md](security.md)
 ```
 
 - **A card page decides whether it exists in `layout.tsx`**, above its

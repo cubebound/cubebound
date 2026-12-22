@@ -206,6 +206,19 @@ written here, with its date.
     does. No migration. See "Buying a card from the detail box" in
     [card-browser.md](card-browser.md) and the registry in
     [monitoring.md](monitoring.md).
+6v. A daily import of Impact's affiliate data, approved by the owner on 22
+    December 2026 together with its migration, which lifts the parking of
+    "anything needing a migration" below for this item only. It follows 6u,
+    the `subId1` tagging, whose surfaces it splits clicks and orders by.
+    `/api/cron/impact` writes the actions, their items and daily click counts
+    to the `affiliate_*` tables, and `npm run stats` reports them. **Migration
+    `0016`**: applied to dev, and to production on 22 December 2026 through
+    the Supabase connector on the owner's approval, before the merge;
+    `CRON_SECRET` was set in Vercel Production the same day. What is left is
+    to merge, then run the cron once from Vercel's Crons tab and read
+    `affiliate_imports` through `prod-read`. See "Affiliate performance (Impact)" in
+    [monitoring.md](monitoring.md) and the cron bullets in
+    [security.md](security.md).
 
 **Next**
 
