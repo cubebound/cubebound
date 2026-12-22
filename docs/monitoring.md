@@ -2,10 +2,12 @@
 
 ## Error monitoring and analytics
 
-- **Error monitoring is Sentry. It is on in production and off everywhere
-  else**, because it keys off `NEXT_PUBLIC_SENTRY_DSN`
+- **Error monitoring is Sentry. It is on in Vercel deployments and off
+  everywhere else**, because it keys off `NEXT_PUBLIC_SENTRY_DSN`
   (`src/lib/sentry-options.ts`) and only Vercel sets it — so dev, CI and forks
-  never report and need no account. A DSN is public by design and grants
+  never report and need no account. Vercel sets it for Preview as well as
+  Production, so a preview's events arrive in the same project under the
+  `preview` environment ([environments.md](environments.md#what-a-preview-deployment-can-reach)). A DSN is public by design and grants
   nothing: it identifies a project to send *to*, which makes it a legitimate
   exception to the `NEXT_PUBLIC_` rule in the root [CLAUDE.md](../CLAUDE.md). An auth
   token is not, and must never carry that prefix.
@@ -128,6 +130,25 @@
   Until the fix, browser traces were the whole of it; now about a tenth of
   server requests sends one too, at the sample rate above, so watch Sentry's
   usage after a deploy that moves traffic.
+- **Vercel functions run in the database's region, and the two move
+  together.** Production Supabase is in AWS us-west-2, so functions run in
+  `pdx1`, the same region; they were in `iad1` until 4 December 2026, when the
+  owner approved the move, and every query crossed the continent. Spot checks
+  of a cube page's TTFB went from about 1.37s to about 0.2s. **The region is a
+  Vercel dashboard setting, not in `vercel.json`**, so nothing in the repo shows
+  it. Verify it from the `x-vercel-id` response header, which reads edge region
+  first and then `::<function region>::`.
+- **A Sentry uptime monitor loads `/` every 20 minutes, on `/` on purpose**:
+  the home page queries the database, so the monitor catches a database
+  outage, which a static path would not. It ran every 60 seconds until 13
+  December 2026, which alone drove about 1,440 home renders a day and many of
+  the popularity reads in [discovery.md](discovery.md); the owner chose to keep
+  it at the slower interval rather than remove it. Sentry offers only 1, 5, 10,
+  20, 30 or 60 minutes, and the monitor needs three failures in a row, so **an
+  outage can take up to about an hour to alert.**
+- **Google Search Console is set up for the site (since 19 December 2026)**,
+  under the owner's account; it is where indexing and search queries are read,
+  which Web Analytics does not show.
 - **What going over a limit does depends on the plan, so check which plan a
   service is on (its billing page) before choosing the control.** On a free
   plan there is no bill to cap and **"set a spend cap" is not the control** —
@@ -152,14 +173,32 @@
   Plus, an add-on that was not available on Hobby; without it the Type and
   Runtime tabs are the resolution there is.
 - **Supabase egress is a metered quota, and it is the one that has been
-  exceeded.** The free plan's 5 GB a cycle was overrun in November 2026 (5.9
-  GB), and going over a free quota ends in the project being restricted after a
-  grace period. Almost all of it was "Shared Pooler Egress": query results sent
-  to Vercel. **Find the cause under Supabase Reports / Observability → Query
+  exceeded.** The free plan's 5 GB a cycle was overrun in the cycle of 9
+  November to 9 December 2026: 7.74 GB by the usage page on 18 December, after
+  the cycle closed (a mid-cycle reading is not the cycle's total). Almost all of it was "Shared Pooler Egress": query results sent
+  to Vercel. **Read the current cycle off Supabase → Usage; it is not written
+  down here.** What the overrun set in motion, from Supabase support's answer
+  to a ticket on 18 December 2026 (given by its AI support agent, and
+  consistent with its published docs):
+  - **The grace period ends on 29 December 2026 and restricts nothing as long
+    as the cycle then running stays under 5 GB.**
+  - **The warning flag persists for several billing cycles, and an overage
+    while it does restricts the project at once, with no new grace period.** So any cycle in that window going over is an outage, not a
+    warning.
+  - **Support cannot reset a cycle or extend the grace period**, so there is no
+    one to ask once a cycle is over.
+  - From Supabase's public docs rather than the ticket: a restricted project's
+    API requests answer **402**, and the restriction lifts at the next cycle or
+    on upgrading to Pro ($25 a month).
+
+  **Find the cause under Supabase Reports / Observability → Query
   Performance, sorted by rows processed, and weigh each line by how wide its
-  rows are, not by time.** A fast query returning full card rows to every cold
-  instance outweighs a slow one returning a count. What was fixed, and the shared
-  cache that fixed it, is in [page-speed.md](page-speed.md).
+  rows are, not by time.** That report needs the owner signed in to the
+  Supabase dashboard: the production read-only role (`prod-read`,
+  [agents.md](agents.md)) cannot read `pg_stat_statements`. A fast query
+  returning full card rows to every cold instance outweighs a slow one
+  returning a count. What was fixed, and the shared cache that fixed it, is in
+  [page-speed.md](page-speed.md).
 - **Each real popularity read logs `card popularity: reading every cube's
   card set from the database`**, so Vercel's runtime logs show when and under
   which path it ran, which `pg_stat_statements` cannot. Expect about 24 a day,

@@ -119,7 +119,19 @@
   otherwise, and the server re-validates every row on Save as it always does.
   If storage is unavailable nothing is stashed and the reload loses the batch,
   as before. None of this relies on Vercel's Skew Protection, which would
-  prevent the error at the platform.
+  prevent the error at the platform. **Whether Skew Protection is on is
+  unconfirmed**: an API call on 19 December 2026 set it to a day, and nothing
+  has since confirmed the setting held.
+- **A stale tab can also break after a Save that succeeds, and `callAction`'s
+  reload does not catch that one.** Sentry `JAVASCRIPT-NEXTJS-B` (19 December
+  2026), "Cannot read properties of undefined (reading 'item')", put the editor
+  on `error.tsx`, where Try again does not recover it and only a reload does.
+  **The mechanism is an inference, not a reproduction**: a tab open across a
+  deploy saved, the re-render pulled the new build's `buy-cube.tsx` chunk, and
+  that chunk read `actionTile.item` from the tab's old `ui.ts`, which predates
+  `actionTile`. The action itself succeeded, so nothing rejected and the
+  stale-build path above never ran. If it recurs, the proposed fallback is
+  for `error.tsx` to reload once when the build id has changed.
 - **It has two type-aheads and only one of them touches the database.** Add
   searches the whole card pool through `quickSearchAction`, which runs the
   search alongside the ownership gate rather than after it, so a debounced

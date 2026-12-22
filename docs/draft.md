@@ -2,7 +2,10 @@
 
 Solo drafting against bots lives at `/cube/{username}/{slug}/draft`. **Milestones
 A and B are done**: configuration chosen per draft, versioned heuristic bots,
-pool-only result. C adds the deck builder.
+pool-only result. C, a deck builder over the drafted pool, is not built and
+is parked ([roadmap-and-status.md](roadmap-and-status.md)): a finished draft
+ends in its pool, which the drafter can only split into a main board and a
+sideboard.
 
 - **The engine is pure and deterministic** — `src/lib/draft/`, no database, no
   React, no clock. Given a seed, config and packs, a sequence of human picks

@@ -75,6 +75,29 @@ actions the same way, against their own gates — a mutation living in a file th
 check does not read would escape the guarantee entirely, which is worse than an
 exemption.
 
+**Judge a check by its exit status, never by piped output.** In a pipeline the
+shell reports the last command's status, so `npm run check:x | tail` exits 0
+when the check fails. On 22 December 2026 that is how a failing
+`check:buy-link` was pushed to `master`: it was run through `tail`, and
+`tail`'s 0 stood in for the check's 1. Run checks bare, or use
+`set -o pipefail` in bash; the PowerShell equivalent is in
+[gate-runbook.md](gate-runbook.md).
+
+**This checkout is CRLF, and CI's is not.** The Windows working tree uses
+`core.autocrlf=true`, so every text file has `\r\n` line endings locally and
+`\n` on CI's Linux runner. **A check's regex over source must accept `\r?\n`**:
+the one `check:buy-link` used to isolate `BuyOnTcgplayer` matched a bare `\n`,
+so it failed locally on correct code, and CI, never seeing CRLF, could not
+have caught the opposite mistake. The same applies to any scripted
+find-and-replace over files here: a pattern spanning a line break must allow
+the `\r`.
+
+**There is no Prettier config, so do not run a formatter over files you did
+not otherwise change.** `npx prettier` then falls back to its 80-column
+default and rewrites hundreds of lines; `--print-width 100` is what reproduces
+`master`. Lint is the style gate CI runs; a reformat buries a diff's real
+change.
+
 ### What CI runs
 
 `.github/workflows/ci.yml`, on every push and pull request: typecheck, lint,
