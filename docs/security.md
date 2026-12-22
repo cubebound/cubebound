@@ -90,7 +90,8 @@ Audited before the first wide share. What was checked, and what it turned up.
   `NEXT_PUBLIC_`. A Preview with them would import into whatever database it
   points at, and unset is the designed state everywhere but production (the
   import logs a skip and does nothing). The token is read-only, `GET` on
-  Actions, Clicks and Reports, and nothing in the import logs or throws a
+  Actions, Clicks and Reports plus Jobs Management's "Retrieve job" and
+  "Download job" (the click export runs as a job), and nothing in the import logs or throws a
   response body or a request header, since bodies carry customer fields and
   headers carry the token. `CRON_SECRET` is Production-only and Secret too.
 
