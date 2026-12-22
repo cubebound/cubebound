@@ -223,9 +223,12 @@
   `Quantity`, `SaleAmount`). It also found that `/Actions` refuses a date range
   over 45 days, which is why the import asks in 30-day chunks, and that
   `LockingDate` fell 37 days after `EventDate`, inside the 90-day re-read
-  window. Still unconfirmed: the click export's job `Status` values and its
-  CSV column names. A wrong one there surfaces as a click-export warning and a
-  `partial` run, not as an error.
+  window. The click export needs the token's Jobs Management scope ("Retrieve
+  job" and "Download job", GET only; without it every poll answers 403). With
+  it, the job reported `COMPLETED` within five seconds, and the CSV carries
+  `EventDate` and `SubId1` among IP, location and device columns that are
+  never read. The date's exact format is not yet seen: if no row's date
+  parses, the run records `partial` rather than storing zero clicks.
 - **It runs at 14:20 UTC**: 6:20 or 7:20 Pacific depending on daylight saving,
   so before the 8am Pacific production monitor in both halves of the year and
   that monitor reads today's import, and clear of `:50`, where the two

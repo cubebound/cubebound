@@ -107,7 +107,7 @@ async function fetchClickDays(creds: ImpactCredentials, now: Date) {
   const csv = await getText(creds, "clicks", resultUri);
   const days = countClicks(csv);
   if (days === null) {
-    console.warn(`impact import: click export has no date column; header was: ${csvHeader(csv)}`);
+    console.warn(`impact import: click export has no readable date column; header was: ${csvHeader(csv)}`);
     throw new ImpactError("clicks", "/ClickExport (unrecognised columns)", null);
   }
   return days;

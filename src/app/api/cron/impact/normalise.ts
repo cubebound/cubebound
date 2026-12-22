@@ -173,8 +173,10 @@ function csvFields(line: string): string[] {
  * Daily click counts by surface from a ClickExport result (CSV), summed in
  * memory so no click row, and none of its IP or location columns, is ever
  * kept. Columns are found by header name, tolerant of spacing and case.
- * Returns null when the header has no recognisable date column, so the
- * caller can record a partial run rather than store zeros.
+ * Impact's columns (confirmed 22 December 2026) include `EventDate` and
+ * `SubId1`, alongside IP, location and device columns that are never read.
+ * Returns null when the header has no recognisable date column, or no row's
+ * date parses, so the caller can record a partial run rather than store zeros.
  */
 export function countClicks(csv: string): ClickDay[] | null {
   const lines = csv.split(/\r?\n/).filter((line) => line.trim() !== "");
@@ -184,7 +186,8 @@ export function countClicks(csv: string): ClickDay[] | null {
   const subCol = header.findIndex((h) => h === "subid1");
   if (dateCol < 0) return null;
   const counts = new Map<string, number>();
-  for (const line of lines.slice(1)) {
+  const rows = lines.slice(1);
+  for (const line of rows) {
     const fields = csvFields(line);
     const day = /^\d{4}-\d{2}-\d{2}/.exec(fields[dateCol]?.trim() ?? "")?.[0];
     if (!day) continue;
@@ -192,6 +195,9 @@ export function countClicks(csv: string): ClickDay[] | null {
     const key = `${day}\u0000${surface}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
+  // Clicks whose dates all failed to parse are a format change, not a quiet
+  // day: storing nothing would read as zero clicks.
+  if (rows.length > 0 && counts.size === 0) return null;
   return [...counts].map(([key, clicks]) => {
     const [day, subId1] = key.split("\u0000");
     return { day, subId1, clicks };
