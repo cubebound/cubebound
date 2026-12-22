@@ -219,13 +219,13 @@ written here, with its date.
     page ever found an entry a cron wrote. Merged `786ee05` on 22 December
     2026, no migration. See [page-speed.md](page-speed.md) and
     [monitoring.md](monitoring.md).
-6u. Every Buy link and the cube's Mass Entry form tagged with Impact's
+6u. ✅ Every Buy link and the cube's Mass Entry form tagged with Impact's
     `subId1`, naming the surface pressed, approved by the owner on 22
     December 2026, so Impact's purchases split by surface the way `buy_click`
-    does. No migration. See "Buying a card from the detail box" in
+    does. Merged `778ad92` on 22 December 2026, no migration. See "Buying a card from the detail box" in
     [card-browser.md](card-browser.md) and the registry in
     [monitoring.md](monitoring.md).
-6v. A daily import of Impact's affiliate data, approved by the owner on 22
+6v. ✅ A daily import of Impact's affiliate data, approved by the owner on 22
     December 2026 together with its migration, which lifts the parking of
     "anything needing a migration" below for this item only. It follows 6u,
     the `subId1` tagging, whose surfaces it splits clicks and orders by.
@@ -233,9 +233,8 @@ written here, with its date.
     to the `affiliate_*` tables, and `npm run stats` reports them. **Migration
     `0016`**: applied to dev, and to production on 22 December 2026 through
     the Supabase connector on the owner's approval, before the merge;
-    `CRON_SECRET` was set in Vercel Production the same day. What is left is
-    to merge, then run the cron once from Vercel's Crons tab and read
-    `affiliate_imports` through `prod-read`. See "Affiliate performance (Impact)" in
+    `CRON_SECRET` was set in Vercel Production the same day. Merged
+    `fdf76f7` on 22 December 2026. See "Affiliate performance (Impact)" in
     [monitoring.md](monitoring.md) and the cron bullets in
     [security.md](security.md).
 
