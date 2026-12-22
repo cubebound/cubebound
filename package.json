@@ -44,6 +44,7 @@
     "check:pack-image": "tsx scripts/check-pack-image.mts",
     "check:popularity": "tsx scripts/check-popularity.mts",
     "check:docs": "tsx scripts/check-docs.mts",
+    "check:conventions": "tsx scripts/check-conventions.mts",
     "check:buy-link": "tsx scripts/check-buy-link.mts",
     "stats": "tsx scripts/stats.mts",
     "prod-read": "tsx scripts/prod-read.mts"
