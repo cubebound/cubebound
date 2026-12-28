@@ -80,7 +80,7 @@ export async function restoreDraftState(
 
   const config = configFrom(draft);
   // Version 2 replays from the card inputs frozen at draft start, never from
-  // the live rows above, which only render. A version-2 draft without a sound
+  // the card-pool rows above, which only render. A version-2 draft without a sound
   // snapshot cannot be replayed honestly, so it is not replayed at all.
   let botInputs;
   if (botVersionOf(config) === 2) {

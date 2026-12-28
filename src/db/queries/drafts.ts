@@ -4,6 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "..";
 import { cards, cubeCards, cubes, draftPicks, drafts, users, type Draft } from "../schema";
 import type { DraftCard, DraftPools, PoolEntry } from "@/lib/draft/packs";
+import { getCardPool, type CardPool } from "./cards";
 
 /**
  * The cube's cards, split into the pools a draft deals from.
@@ -79,12 +80,91 @@ const draftCardColumns = {
   powerCost: cards.powerCost,
 };
 
-/** Card details for every id a draft dealt, so the UI can render them and the
- *  bots can replay against them. */
-export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCard & {
+/** A dealt card as the draft screen, the pick replay and the pack image read it. */
+export type DetailedDraftCard = DraftCard & {
   imageThumb: string | null;
   imageFull: string | null;
-}>> {
+};
+
+/**
+ * Card details for every id a draft dealt, so the UI can render them and
+ * version-1 bots can replay against them.
+ *
+ * **Read from the shared card pool (`getCardPool`), not joined per request.**
+ * Every pick paid this twice, in the action and in the page it refreshes, and
+ * a draft deals about 370 ids at ~475 bytes each: about 350 KB of Supabase
+ * egress per pick, which is what a day of drafting on 27 December 2026 spent
+ * (docs/monitoring.md). The pool already holds every card row, whatever its
+ * status. An id the cached pool lacks, or whose base printing it lacks, was
+ * synced in after the pool filled and is read directly, so it is never
+ * dropped; an id the database lacks too stays absent, which is what
+ * `restoreDraftState` reports as unresumable.
+ */
+export async function getDraftCards(ids: string[]): Promise<Map<string, DetailedDraftCard>> {
+  if (ids.length === 0) return new Map();
+  const unique = [...new Set(ids)];
+  const pool = await getCardPool();
+  const late = await readDraftCardsByIds(lateDraftCardIds(unique, pool));
+  return draftCardsFromPool(unique, pool, late);
+}
+
+/**
+ * The ids the pool cannot answer on its own: absent from it, or present
+ * without their base printing, whose rarity `baseRarity` needs.
+ */
+export function lateDraftCardIds(ids: readonly string[], pool: CardPool): string[] {
+  return ids.filter((id) => {
+    const card = pool.byId.get(id);
+    return !card || !pool.byId.has(card.baseId);
+  });
+}
+
+/**
+ * Merges the pool and the directly read late cards into draft cards. **Each is
+ * a fresh, narrow object**: the pool is shared between requests and must never
+ * be mutated, and a pool row carries rules text and the rest of
+ * `browseColumns`, which a draft never shows. Pure, so `check:pool` can run it
+ * against a cut-down pool.
+ */
+export function draftCardsFromPool(
+  ids: readonly string[],
+  pool: CardPool,
+  late: ReadonlyMap<string, DetailedDraftCard>,
+): Map<string, DetailedDraftCard> {
+  const out = new Map<string, DetailedDraftCard>();
+  for (const id of ids) {
+    const fetched = late.get(id);
+    if (fetched) {
+      out.set(id, fetched);
+      continue;
+    }
+    const card = pool.byId.get(id);
+    const base = card && pool.byId.get(card.baseId);
+    if (!card || !base) continue;
+    out.set(id, {
+      id: card.id,
+      name: card.name,
+      type: card.type,
+      domains: card.domains,
+      energyCost: card.energyCost,
+      champion: card.champion,
+      rarity: card.rarity,
+      baseRarity: base.rarity,
+      powerCost: card.powerCost,
+      imageThumb: card.imageThumb,
+      imageFull: card.imageFull,
+    });
+  }
+  return out;
+}
+
+/**
+ * Draft cards straight from the database, for the ids the pool cannot answer.
+ * Also what `check:pool` compares the pool's answer against.
+ */
+export async function readDraftCardsByIds(
+  ids: readonly string[],
+): Promise<Map<string, DetailedDraftCard>> {
   if (ids.length === 0) return new Map();
   const rows = await db
     .select({
@@ -94,8 +174,7 @@ export async function getDraftCards(ids: string[]): Promise<Map<string, DraftCar
     })
     .from(cards)
     .leftJoin(baseCard, eq(baseCard.id, cards.baseId))
-    .where(inArray(cards.id, [...new Set(ids)]));
-
+    .where(inArray(cards.id, [...ids]));
   return new Map(rows.map((row) => [row.id, row]));
 }
 

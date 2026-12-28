@@ -214,9 +214,11 @@
   database (period N)`**, for the same reason: it is the widest read on the
   site. Expect about 4 a day, at `:50` before each six-hour UTC period, under
   `/api/cron/card-pool` ([page-speed.md](page-speed.md)). A read under a cube
-  or card page at a period's start means the cron missed; repeated ones there,
+  page, a card page, a draft page or `pack.png`, or under a draft pick's POST
+  (which hydrates its dealt cards from the pool), at a period's start means
+  the cron missed; repeated ones there,
   or `card pool refresh failed; serving the previous pool`, mean the
-  frozen-refresh pattern is back. A read on an action's POST is the same
+  frozen-refresh pattern is back. A read on any other action's POST is the same
   regression as above, and a burst at each deploy the same key churn.
 - **Each real pick-stats read logs `pick quality: reading per-card human pick
   stats from the database`**, for the same reason. It is read when a

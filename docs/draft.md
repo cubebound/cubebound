@@ -16,8 +16,10 @@ sideboard.
   are derived per seat and pick rather than drawn from one shared generator —
   replay then cannot drift if call order ever changes.
   **For version-1 drafts, card data is not part of the log.** Packs hold card
-  ids and version 1 replays against each card's live domains, so a domain
-  changed by a sync can change a bot's pick, and a later human pick that is
+  ids and version 1 replays against each card's current domains, read through
+  the shared card pool (below), so a domain changed by a sync reaches a
+  version-1 draft within one pool period, about six hours, and can change a
+  bot's pick, and a later human pick that is
   then no longer in its pack makes replay throw. That is why the sync's dry run
   flags domain changes on cards in version-1 drafts
   ([card-data.md](card-data.md)). Version 2 closed that hole by freezing its
@@ -198,9 +200,11 @@ sideboard.
   refuses a signed-out caller either way, as always.
 - **Config and the dealt cards are snapshotted at draft start**, so editing the
   cube mid-draft cannot change packs already dealt. `drafts.packs` stores card
-  *ids*; details come from `cards`, which cube edits don't touch. A card
-  deleted from the database outright makes the draft unresumable, and it says so
-  rather than dealing a hole. Version 1 reads domains live, so a sync can
+  *ids*; details come from the card pool, which cube edits don't touch. A card
+  deleted from the database outright makes the draft unresumable once the pool
+  turns over, within about six hours, and it says so rather than dealing a
+  hole. Version 1 replays against pool rows up to about six hours old rather
+  than live ones, so a sync can
   change one of its picks after the fact; `restoreDraftState` catches the
   replay throwing and says the draft can't be resumed rather than landing on
   `error.tsx`.
@@ -211,8 +215,9 @@ sideboard.
   kind (legend, battlefield or main), domains, energy cost, total power pips
   and quality. The
   bots take a `BotCard`, never a `DraftCard`, so "version 2 never reads a live
-  column" is a type rather than a convention. Tiles and the pool still render
-  from live `cards` rows, because display is not replay.
+  column" is a type rather than a convention. Tiles and the drafted pool still
+  render from current card rows (read through the shared card pool), because
+  display is not replay.
   **It is columnar and stores no ids**, because the row is read on every pick
   and page load: arrays aligned to the dealt ids in first-appearance order of
   `packs`, which already holds them, with domains as a bitmask over `DOMAINS`
@@ -291,6 +296,20 @@ sideboard.
   revalidates, and bot rows are seven in eight of a draft's picks while nothing
   on the draft screen reads them: they are stored for comparing bot versions,
   not for replay.
+  **The dealt cards come from the shared card pool, not a join.**
+  `getDraftCards` hydrates them from `getCardPool()` (the pick action, the draft
+  page and `pack.png` all go through it), and `check:pool` holds it there. A
+  draft deals about 370 ids at about 475 bytes each, read in the action and
+  again in its refresh: about 350 KB of Supabase egress a pick, which on 27
+  December 2026 took 648 human picks to 358 MB against about 75 MB on a day
+  without drafting, with the free plan's 5 GB cycle at risk
+  ([monitoring.md](monitoring.md)). It is now about 25 to 30 KB a pick. An id
+  the cached pool lacks, or whose base printing it lacks (needed for
+  `baseRarity`), was synced in after the pool filled and is read directly
+  through `readDraftCardsByIds`; an id the database lacks too stays absent,
+  which is what makes `restoreDraftState` call the draft unresumable.
+  `draftCardsFromPool` builds fresh, narrow objects, because the pool is shared
+  between requests and must never be mutated.
 - **Card art degrades to the card name.** Images come straight from the source
   CDN and one occasionally fails; a blank tile in a pack you are choosing from
   is the worst place for that, so both the pack tiles and the pool piles fall

@@ -48,7 +48,7 @@ pool be half-switched, and ownership per set replaces it.
   art, whose name-banner colour agrees with Riot's domain on 155 of 160
   single-domain Vendetta cards and, on Radiance, with the set's collector-number
   domain blocks on all 136 cards it could be read from. **A wrong domain is not
-  cosmetic**: version-1 drafts replay against live card data and their bots
+  cosmetic**: version-1 drafts replay against current card data and their bots
   pick by domain ([draft.md](draft.md)), so storing the right value from the
   first sync means Riot's eventual fix changes nothing under one of them.
 - **riftcodex and riftscribe (retired; adapters deleted)** — both adapters were
