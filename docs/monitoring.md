@@ -289,10 +289,30 @@
   window wants widening. **Items are fetched only for an action that is new,
   changed amount or has none yet**, one request each and at most 200 a run;
   the rest wait a day, and the run's `error` says how many were deferred.
-  **Clicks are re-read 7 days back** from Impact's asynchronous ClickExport
-  job and upserted, so late or de-duplicated clicks settle.
+  **Clicks are re-read for the last 7 finished days, one ClickExport job per
+  day, and each day read replaces its stored rows**, so late or de-duplicated
+  clicks settle and a surface absent from a fuller export keeps no stale count.
+  Today is never asked for: Impact says to request a day only once it is over,
+  and keeps refreshing a day's export for 7 days after it. At 14:20 UTC the UTC
+  date is also the Pacific one, so each day asked for is finished in either
+  zone; Impact's docs do not say which it counts in. The jobs are polled
+  together under one 60-second deadline, and **the days are all or nothing**:
+  any one failing fails the clicks stage and the next run reads the same days.
+- **ClickExport takes a single `Date` and no range**
+  ([Impact's reference](https://integrations.impact.com/partner-api-reference/reference/clicks/click-export)),
+  and ignores a parameter it does not take, exporting today. Until 28 December
+  2026 the import sent `DateStart`/`DateEnd`, so every run read only its own
+  day's clicks up to 14:20 UTC, the rest of each day was never imported, and
+  every run still recorded `ok`; each `affiliate_clicks_daily` row written then
+  carries the date of the run that wrote it. **Click counts before the fix are
+  undercounts**, and since Impact re-serves a day for only about 7 days, the
+  first run after the fix repairs roughly the last week and anything older stays
+  undercounted. `check:impact` pins the request shape and the replace.
 - **A click day is Impact's reporting day, not a UTC day**, so it will not
-  line up exactly with a day of `buy_click` in Vercel.
+  line up exactly with a day of `buy_click` in Vercel. Every click in an
+  export is counted under the day that was asked for, never under the date in
+  its own row, whose `EventDate` may be in another zone; that column is still
+  read, but only to recognise the format.
 - **A SKU is not a `cards.tcgplayer_product_id`.** A TCGplayer SKU is per
   printing and condition, a product id per printing, so items do not join to
   `cards`; naming the card bought needs a SKU-to-product mapping we do not have.
@@ -308,7 +328,9 @@
   write nothing.
 - **Its log lines**, in Vercel's runtime logs under `/api/cron/impact`:
   `impact import: N actions (window from …), M items for K actions, D click
-  days, status S` on a run that wrote; `impact import:
+  days (clicks by day: MM-DD n, …), status S` on a run that wrote, with
+  `none read` in the parentheses when the clicks failed, and `D` counting
+  (day, surface) rows rather than days; `impact import:
   IMPACT_ACCOUNT_SID/IMPACT_AUTH_TOKEN not set, skipping`; `impact import
   failed <stage>`; and three warnings: actions skipped for missing fields
   (field *names* only, never values), a click export with no recognisable
