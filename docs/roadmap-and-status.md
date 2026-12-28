@@ -237,6 +237,12 @@ written here, with its date.
     `fdf76f7` on 22 December 2026. See "Affiliate performance (Impact)" in
     [monitoring.md](monitoring.md) and the cron bullets in
     [security.md](security.md).
+6w. ✅ A draft's dealt cards come from the shared card pool, a follow-up to
+    6h, added by the owner on 28 December 2026 after a day of drafting took
+    Supabase egress to 358 MB against about 75 MB without, with the free
+    plan's cycle at risk. Each pick read every dealt card's row twice, about
+    350 KB; now about 25–30 KB. Merged `ea398ef` on 28 December 2026, no
+    migration. See "What a pick costs on the server" in [draft.md](draft.md).
 
 **Next**
 
