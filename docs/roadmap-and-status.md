@@ -243,6 +243,14 @@ written here, with its date.
     plan's cycle at risk. Each pick read every dealt card's row twice, about
     350 KB; now about 25–30 KB. Merged `ea398ef` on 28 December 2026, no
     migration. See "What a pick costs on the server" in [draft.md](draft.md).
+6x. ✅ Impact clicks exported one day at a time, a fix to 6v found by the
+    daily production monitor and approved by the owner on 28 December 2026.
+    ClickExport takes a single `Date`, so the range the import sent was
+    ignored and each run read only its own morning's clicks. Each run now
+    re-reads the last seven finished days and replaces them, and the pure
+    `check:impact` runs in CI. Merged `037e834` on 28 December 2026, no
+    migration. See "Affiliate performance (Impact)" in
+    [monitoring.md](monitoring.md).
 
 **Next**
 
