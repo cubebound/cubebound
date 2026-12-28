@@ -210,9 +210,8 @@ of them is the pure module `src/lib/card-popularity.ts`, which
   swallows a failed background refresh, and logs each real database read
   ([monitoring.md](monitoring.md)). The entry carries the tag
   `card-popularity`, but nothing calls `revalidateTag`, for the reason in the
-  `resetCardPopularityMemo` bullet below; the auth, settings and moderation
-  actions' `revalidatePath("/", "layout")` can still expire it
-  ([page-speed.md](page-speed.md)).
+  `resetCardPopularityMemo` bullet below, and no action expires it through
+  `revalidatePath` either ([page-speed.md](page-speed.md)).
 - **The shared in-flight promise is the point of the memo, not a refinement of
   it**, and it matters most here: this read scans every qualifying cube rather
   than a page of sixty. `memoize` provides it, for the reason in

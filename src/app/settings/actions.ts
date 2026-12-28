@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
@@ -86,7 +86,8 @@ export async function deleteOwnAccountAction(
 
   // The nav renders the signed-in user from the root layout, which a redirecting
   // action does not re-render on its own. Without this the deleted account is
-  // still named in the header until a hard reload.
-  revalidatePath("/", "layout");
+  // still named in the header until a hard reload. `refresh()`, not
+  // `revalidatePath`, for the shared-cache reason in docs/page-speed.md.
+  refresh();
   redirect("/");
 }

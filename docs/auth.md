@@ -142,6 +142,9 @@ section of that page, and the rules governing it are
 - The nav renders the signed-in user from the **root layout**, and a Server
   Action that redirects does not re-render a layout the client Router Cache
   already holds. Any action that changes auth or profile state must call
-  `revalidatePath("/", "layout")` (see `revalidateAuthUi` in
+  `refresh()` from `next/cache` (see `revalidateAuthUi` in
   `src/app/auth/actions.ts`) or the nav goes stale until a hard reload and Back
-  can re-expose the claim form. `npm run check:auth-flow` guards this.
+  can re-expose the claim form. `npm run check:auth-flow` guards this. It was
+  `revalidatePath("/", "layout")` until December 2026, which also expired
+  the shared card pool for every instance; why that had to go is in
+  [page-speed.md](page-speed.md).
