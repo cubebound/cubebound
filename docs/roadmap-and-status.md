@@ -251,14 +251,15 @@ written here, with its date.
     `check:impact` runs in CI. Merged `037e834` on 28 December 2026, no
     migration. See "Affiliate performance (Impact)" in
     [monitoring.md](monitoring.md).
-6y. Sign-in, settings and moderation actions stop expiring the shared cache,
-    a follow-up to 6p found in production logs from 25 to 28 December 2026:
+6y. ✅ Sign-in, settings and moderation actions stop expiring the shared cache,
+    a follow-up to 6p found in production logs from 25 to 28 December 2026
+    and approved by the owner on 28 December 2026:
     every username claim, and most likely every sign-out, was followed by an
     off-cron foreground read of the card pool, because the
     `revalidatePath("/", "layout")` those actions kept reaches every
     instance. They now re-render with `refresh()`, and `check:pool` allows
-    no `revalidatePath` at all. Built on branch `auth-refresh`, not merged,
-    no migration. See [page-speed.md](page-speed.md) and
+    no `revalidatePath` at all. Merged `1e5ca7c` on 28 December 2026, no
+    migration. See [page-speed.md](page-speed.md) and
     [auth.md](auth.md).
 
 **Next**
