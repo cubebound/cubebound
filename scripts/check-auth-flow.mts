@@ -3,8 +3,8 @@
  *
  * Guards a specific regression: the nav renders the signed-in user from the
  * ROOT LAYOUT, and a Server Action that redirects does not re-render a layout
- * the client Router Cache already holds. Without `revalidatePath("/", "layout")`
- * in the auth actions, claiming a username left the nav showing "Choose a
+ * the client Router Cache already holds. Without `refresh()` (through
+ * `revalidateAuthUi`) in the auth actions, claiming a username left the nav showing "Choose a
  * username" until a hard reload, and Back could re-expose the claim form.
  *
  * The nav shows an avatar rather than the name, so the per-user signal is the

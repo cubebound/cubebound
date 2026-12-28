@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -20,13 +20,16 @@ export interface FormState {
  * Drops the client Router Cache for every route.
  *
  * The nav renders the signed-in user from the ROOT LAYOUT, and a Server Action
- * that redirects does not re-render a layout the router already has cached —
- * so without this, claiming a username left the nav showing "Choose a
- * username" until a hard reload. The "layout" scope is what reaches the root
- * layout on every path, rather than just the "/" page.
+ * that redirects does not re-render a layout the router already has cached, so
+ * without this, claiming a username left the nav showing "Choose a username"
+ * until a hard reload. `refresh()` rather than `revalidatePath("/", "layout")`:
+ * the path form stamps the `_N_T_` soft tags, which expire every shared-cache
+ * entry across instances, and each username claim and sign-out was costing a
+ * foreground read of the 1.2 MB card pool (docs/page-speed.md).
+ * `check:auth-flow` guards that the nav still updates.
  */
 function revalidateAuthUi(): void {
-  revalidatePath("/", "layout");
+  refresh();
 }
 
 /** Emails a magic link. */

@@ -58,10 +58,11 @@ moderator role beyond it yet.
   restores it. **In production that takes as long as the popularity cache
   holds, not an instant:** the numbers come from a cache shared across
   instances with a memo per instance in front of it (the layering and its worst
-  case are in [discovery.md](discovery.md)). A moderation action's
-  `revalidatePath('/', 'layout')` does expire the shared entry as a side
-  effect ([page-speed.md](page-speed.md)), but that is not relied on, and each
-  warm instance's memo still holds its copy for up to five minutes.
+  case are in [discovery.md](discovery.md)). A moderation action re-renders
+  with `refresh()`, which expires nothing shared
+  ([page-speed.md](page-speed.md)), so the shared entry runs to the end of its
+  hour and each warm instance's memo holds its copy for up to five minutes
+  more.
   The check runs outside Next, where there is no shared layer, and resets the
   memo itself, so it proves the exclusion but not the timing. Clearing the
   statistic deliberately on a moderation action, with `revalidateTag` and the

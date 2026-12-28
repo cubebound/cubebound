@@ -135,17 +135,26 @@ Two things dominate, and neither is the amount of data.
     way (Next 16.4.6, seen with `NEXT_PRIVATE_DEBUG_CACHE=1` as
     `expired tags [ 'card-pool', ... ]`). `refresh()` records no tags: the
     page the action ran on still re-renders in the response and the client
-    drops its cached pages. **The only exception is
-    `revalidatePath("/", "layout")`** in the auth, settings and moderation
-    actions, which the nav needs ([auth.md](auth.md)); it still expires every
-    shared entry on that request, accepted because those actions are rare.
-    Whether that reaches other instances depends on Vercel's cache handler,
-    so nothing relies on it. **`refresh()` is only equivalent because every
+    drops its cached pages. **There is no exception, `revalidatePath("/",
+    "layout")` included.** The auth, settings and moderation actions kept it
+    for the nav ([auth.md](auth.md)), on the theory that it cost one
+    request's reads and those actions are rare. Production logs from 25 to 28
+    December 2026 disproved that: all 7 `/welcome` POSTs (username claims)
+    were each followed within the hour by exactly one off-cron card-pool
+    read, not on the POST but on an ordinary GET minutes later (a claim at
+    19:50, a read at 19:54 on a cube editor page), and the 2 other off-cron
+    reads were most likely sign-outs. So Vercel's cache handler persists the
+    `_N_T_` expiry and it reaches other instances and later requests: the
+    first instance whose five-minute memo lapsed afterwards re-read the
+    ~1.2 MB pool, and popularity with it, in the foreground. That was about
+    5 MB a day, growing with sign-ups. `refresh()` re-renders the nav just
+    as well, redirect included, which `check:auth-flow` proves.
+    **`refresh()` is only equivalent because every
     route is dynamic** (the client's `staleTimes.dynamic` defaults to 0) and
     no `<Link>` sets `prefetch={true}`: adding either, or a static route,
     would let another page's cached copy outlive an edit, and the cost of
     `revalidatePath` has to be weighed again. `refresh()` throws outside a
-    server action. `check:pool` fails on any other `revalidatePath` in
+    server action. `check:pool` fails on any `revalidatePath` in
     `src/`.
   - **The key must change when the value's shape or meaning does, because
     `key` plus the arguments is the entry's whole identity.** The cache

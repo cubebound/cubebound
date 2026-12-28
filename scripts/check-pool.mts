@@ -462,9 +462,10 @@ try {
   // action re-renders (and, through a redirect, while its target renders),
   // because each entry carries the route's `_N_T_` path tags. Every cube-editor
   // save was re-reading the ~1.2 MB card pool and the popularity sets from the
-  // database that way. Actions re-render with `refresh()`; only the auth,
-  // settings and moderation actions keep `revalidatePath("/", "layout")`, which
-  // docs/auth.md requires. The whole of `src/` is scanned, not just files named
+  // database that way. Actions re-render with `refresh()`, the auth, settings
+  // and moderation actions included: their `revalidatePath("/", "layout")` was
+  // the cause of the off-cron card-pool reads after every username claim and
+  // sign-out. The whole of `src/` is scanned, not just files named
   // `actions.ts`, so a call in a module this list never knew about still fails.
   const stripComments = (source: string) =>
     source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
@@ -478,14 +479,21 @@ try {
     const calls = stripComments(readFileSync(file, "utf8")).match(/revalidatePath\([^)]*\)/g) ?? [];
     for (const call of calls) {
       expect(
-        /^revalidatePath\(\s*"\/"\s*,\s*"layout"\s*\)$/.test(call),
+        false,
         `${file} calls ${call}: an action re-renders with refresh() from next/cache, ` +
-          `because a revalidatePath tag forces every shared-cache read in the re-render ` +
-          `to the database. Only revalidatePath("/", "layout") is allowed, for auth and ` +
-          `profile changes. See docs/page-speed.md`,
+          `because a revalidatePath tag expires every shared-cache entry, the card pool ` +
+          `included, and the next reader fetches it from the database. That holds for ` +
+          `revalidatePath("/", "layout") too. See docs/page-speed.md`,
       );
     }
   }
+  const authActions = stripComments(readFileSync("src/app/auth/actions.ts", "utf8"));
+  const authUiBody = /function revalidateAuthUi\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(authActions)?.[1];
+  expect(
+    authUiBody !== undefined && /\brefresh\(\)/.test(authUiBody),
+    "revalidateAuthUi in src/app/auth/actions.ts must call refresh(): sign-out and " +
+      "username claims need the nav re-rendered (check:auth-flow) (see docs/auth.md)",
+  );
   const cubeActions = stripComments(readFileSync("src/app/cube/actions.ts", "utf8"));
   const revalidateCubeBody = /function revalidateCube\([^)]*\)[^{]*\{([\s\S]*?)\n\}/.exec(cubeActions)?.[1];
   expect(

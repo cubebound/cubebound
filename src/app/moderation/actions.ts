@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { refresh } from "next/cache";
 
 import { deleteCube, getCubeById } from "@/db/queries/cubes";
 import {
@@ -92,7 +92,7 @@ export async function setCubeHiddenAction(
   );
   await setCubeHidden(cube.id, hidden, reason);
 
-  revalidatePath("/", "layout");
+  refresh();
   return { ok: true };
 }
 
@@ -133,7 +133,7 @@ export async function deleteCubeAsAdminAction(
   );
   await deleteCube(cube.id);
 
-  revalidatePath("/", "layout");
+  refresh();
   return { ok: true };
 }
 
@@ -166,7 +166,7 @@ export async function setUserSuspendedAction(
   );
   await setUserSuspended(target.id, suspended);
 
-  revalidatePath("/", "layout");
+  refresh();
   return { ok: true };
 }
 
@@ -209,6 +209,6 @@ export async function deleteUserAction(
   );
   await deleteUserAccount(target.id);
 
-  revalidatePath("/", "layout");
+  refresh();
   return { ok: true };
 }

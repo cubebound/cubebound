@@ -207,9 +207,11 @@
   cron missed and a page read in the foreground; several an hour there mean a
   stale entry's refresh is being frozen under Suspense again; a read on a
   server action's POST, such as a `/cube/*/edit` save, is a regression, an
-  action back on `revalidatePath` (only sign-in, settings and moderation
-  actions may expire it that way); a burst at each deploy means the cache key
-  churned ([page-speed.md](page-speed.md) has the last three).
+  action back on `revalidatePath`; so is one off-cron read on an ordinary GET
+  within the hour after a `/welcome` POST or a sign-out, since the expiry it
+  stamps outlives the request (Vercel's logs do not name the action, so match
+  by time); a burst at each deploy means the cache key churned
+  ([page-speed.md](page-speed.md) has the last three).
 - **Each real card-pool read logs `card pool: reading every card row from the
   database (period N)`**, for the same reason: it is the widest read on the
   site. Expect about 4 a day, at `:50` before each six-hour UTC period, under
