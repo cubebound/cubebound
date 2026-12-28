@@ -11,7 +11,15 @@ import {
 } from "@/db/queries/affiliate";
 
 import { getJson, getText, impactCredentials, ImpactError, impactDate, type ImpactCredentials } from "./impact-api";
-import { countClicks, csvHeader, nextPage, normaliseActions, normaliseItems, type ActionRow } from "./normalise";
+import {
+  clickExportDays,
+  countClicks,
+  csvHeader,
+  nextPage,
+  normaliseActions,
+  normaliseItems,
+  type ActionRow,
+} from "./normalise";
 
 /**
  * The daily Impact import (vercel.json, 14:20 UTC, before the 8am Pacific
@@ -35,7 +43,10 @@ const ACTION_CHUNK_DAYS = 30;
 const MAX_PAGES = 50;
 /** Item fetches per run, one request each; anything left waits a day. */
 const MAX_ITEM_FETCHES = 200;
-/** Click days re-read, so late or de-duplicated clicks settle. */
+/**
+ * Finished days re-read every run, so late or de-duplicated clicks settle:
+ * Impact keeps refreshing a day's export for seven days after it.
+ */
 const CLICK_WINDOW_DAYS = 7;
 const CLICK_EXPORT_WAIT_MS = 60_000;
 
@@ -80,37 +91,50 @@ async function fetchItems(creds: ImpactCredentials, actions: ActionRow[]) {
 }
 
 /**
- * Daily click counts by surface. ClickExport is asynchronous: it queues a job,
- * which is polled until done, then its CSV is summed in memory and dropped.
+ * Click counts by surface for each of the last `CLICK_WINDOW_DAYS` finished
+ * days. ClickExport takes one `Date` per call (see `clickExportDays`) and is
+ * asynchronous: each call queues a job. Every day is queued first, the jobs
+ * are polled together, then each CSV is summed in memory and dropped.
+ * All or nothing: any day failing fails the clicks stage, and the next run
+ * reads the same days again.
  */
 async function fetchClickDays(creds: ImpactCredentials, now: Date) {
-  const start = new Date(now.getTime() - CLICK_WINDOW_DAYS * DAY);
-  const queued = (await getJson(
-    creds,
-    "clicks",
-    `/ClickExport?DateStart=${impactDate(start)}&DateEnd=${impactDate(now)}`,
-  )) as { QueuedUri?: unknown; ResultUri?: unknown; Status?: unknown } | null;
-  const jobUri = typeof queued?.QueuedUri === "string" ? queued.QueuedUri : null;
-  const resultUri = typeof queued?.ResultUri === "string" ? queued.ResultUri : null;
-  if (!resultUri) throw new ImpactError("clicks", "/ClickExport (no ResultUri)", null);
+  const jobs: { day: string; jobUri: string | null; resultUri: string; done: boolean }[] = [];
+  for (const day of clickExportDays(now, CLICK_WINDOW_DAYS)) {
+    const queued = (await getJson(creds, "clicks", `/ClickExport?Date=${day}`)) as
+      | { QueuedUri?: unknown; ResultUri?: unknown }
+      | null;
+    const jobUri = typeof queued?.QueuedUri === "string" ? queued.QueuedUri : null;
+    const resultUri = typeof queued?.ResultUri === "string" ? queued.ResultUri : null;
+    if (!resultUri) throw new ImpactError("clicks", "/ClickExport (no ResultUri)", null);
+    jobs.push({ day, jobUri, resultUri, done: !jobUri });
+  }
   const deadline = Date.now() + CLICK_EXPORT_WAIT_MS;
-  for (let done = !jobUri; !done; ) {
+  while (jobs.some((job) => !job.done)) {
     if (Date.now() > deadline) throw new ImpactError("clicks", "/ClickExport (job not finished)", null);
     await new Promise((resolve) => setTimeout(resolve, 5_000));
-    const job = (await getJson(creds, "clicks", jobUri!)) as { Status?: unknown } | null;
-    const status = String(job?.Status ?? "").toUpperCase();
-    if (status === "FAILED" || status === "CANCELLED") {
-      throw new ImpactError("clicks", `/ClickExport (job ${status.toLowerCase()})`, null);
+    for (const job of jobs.filter((j) => !j.done)) {
+      const polled = (await getJson(creds, "clicks", job.jobUri!)) as { Status?: unknown } | null;
+      const status = String(polled?.Status ?? "").toUpperCase();
+      if (status === "FAILED" || status === "CANCELLED") {
+        throw new ImpactError("clicks", `/ClickExport (job ${status.toLowerCase()})`, null);
+      }
+      job.done = status === "COMPLETED";
     }
-    done = status === "COMPLETED";
   }
-  const csv = await getText(creds, "clicks", resultUri);
-  const days = countClicks(csv);
-  if (days === null) {
-    console.warn(`impact import: click export has no readable date column; header was: ${csvHeader(csv)}`);
-    throw new ImpactError("clicks", "/ClickExport (unrecognised columns)", null);
+  const clickDays: ImportRun["clickDays"] = [];
+  const perDay: string[] = [];
+  for (const job of jobs) {
+    const csv = await getText(creds, "clicks", job.resultUri);
+    const counted = countClicks(csv, job.day);
+    if (counted === null) {
+      console.warn(`impact import: click export has no readable date column; header was: ${csvHeader(csv)}`);
+      throw new ImpactError("clicks", "/ClickExport (unrecognised columns)", null);
+    }
+    clickDays.push(...counted);
+    perDay.push(`${job.day.slice(5)} ${counted.reduce((n, c) => n + c.clicks, 0)}`);
   }
-  return days;
+  return { days: jobs.map((job) => job.day), clickDays, perDay };
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -154,9 +178,11 @@ export async function GET(request: Request): Promise<Response> {
     const problems: string[] = [];
     if (deferred > 0) problems.push(`${deferred} item fetches deferred`);
     let clickDays: ImportRun["clickDays"] = [];
+    let clickDaysRead: string[] = [];
+    let perDay: string[] = [];
     stage = "clicks";
     try {
-      clickDays = await fetchClickDays(creds, now);
+      ({ days: clickDaysRead, clickDays, perDay } = await fetchClickDays(creds, now));
     } catch (error) {
       // Clicks failing leaves the actions worth saving; the 7-day overlap
       // repairs the click days on a later run.
@@ -173,12 +199,14 @@ export async function GET(request: Request): Promise<Response> {
       actions,
       items,
       clickDays,
+      clickDaysRead,
       error: problems.length > 0 ? problems.join("; ").slice(0, 500) : null,
     });
     console.log(
       `impact import: ${actions.length} actions (window from ${windowStart.toISOString().slice(0, 10)}), ` +
         `${[...items.values()].reduce((n, i) => n + i.length, 0)} items for ${items.size} actions, ` +
-        `${clickDays.length} click days, status ${status}`,
+        `${clickDays.length} click days (clicks by day: ${perDay.join(", ") || "none read"}), ` +
+        `status ${status}`,
     );
 
     // After the run is saved, so a failure here must not record it as failed.

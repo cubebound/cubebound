@@ -170,15 +170,41 @@ function csvFields(line: string): string[] {
 }
 
 /**
- * Daily click counts by surface from a ClickExport result (CSV), summed in
- * memory so no click row, and none of its IP or location columns, is ever
- * kept. Columns are found by header name, tolerant of spacing and case.
- * Impact's columns (confirmed 22 December 2026) include `EventDate` and
- * `SubId1`, alongside IP, location and device columns that are never read.
- * Returns null when the header has no recognisable date column, or no row's
- * date parses, so the caller can record a partial run rather than store zeros.
+ * The days a run asks ClickExport for: yesterday back to `count` days ago, as
+ * `yyyy-MM-dd` in UTC, newest first.
+ *
+ * **ClickExport takes one `Date` and nothing else**: there is no range, and a
+ * date it does not recognise is ignored, which exports today. The import sent
+ * `DateStart`/`DateEnd` until 28 December 2026, so every run read only the
+ * hours of its own day before 14:20 UTC, and clicks later in the day were
+ * never imported. Today is left out because Impact says to ask for a day only
+ * once it is over; it is read on each of the next seven runs instead, which
+ * is as long as Impact keeps refreshing a day's export. At 14:20 UTC the UTC
+ * date is also the Pacific one, so each day asked for is a finished day in
+ * either zone, whichever Impact counts in (its docs do not say).
  */
-export function countClicks(csv: string): ClickDay[] | null {
+export function clickExportDays(now: Date, count: number): string[] {
+  const DAY = 86_400_000;
+  return Array.from({ length: count }, (_, i) =>
+    new Date(now.getTime() - (i + 1) * DAY).toISOString().slice(0, 10),
+  );
+}
+
+/**
+ * Click counts by surface for one day, from that day's ClickExport result
+ * (CSV), summed in memory so no click row, and none of its IP or location
+ * columns, is ever kept. Columns are found by header name, tolerant of spacing
+ * and case. Impact's columns (confirmed 22 December 2026) include `EventDate`
+ * and `SubId1`, alongside IP, location and device columns that are never read.
+ *
+ * **Every click is counted under `day`, the date the export was asked for**,
+ * which is Impact's reporting day, not under the date written in its row: an
+ * `EventDate` may be in a zone other than the one Impact's days are cut in.
+ * The date column is still read, to recognise the format: returns null when
+ * the header has no recognisable date column, or no row's date parses, so
+ * the caller can record a partial run rather than store zeros.
+ */
+export function countClicks(csv: string, day: string): ClickDay[] | null {
   const lines = csv.split(/\r?\n/).filter((line) => line.trim() !== "");
   if (lines.length === 0) return [];
   const header = csvFields(lines[0]).map((h) => h.trim().toLowerCase().replace(/[\s_]/g, ""));
@@ -189,19 +215,14 @@ export function countClicks(csv: string): ClickDay[] | null {
   const rows = lines.slice(1);
   for (const line of rows) {
     const fields = csvFields(line);
-    const day = /^\d{4}-\d{2}-\d{2}/.exec(fields[dateCol]?.trim() ?? "")?.[0];
-    if (!day) continue;
+    if (!/^\d{4}-\d{2}-\d{2}/.test(fields[dateCol]?.trim() ?? "")) continue;
     const surface = subCol >= 0 ? (subId(fields[subCol]) ?? "") : "";
-    const key = `${day}\u0000${surface}`;
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(surface, (counts.get(surface) ?? 0) + 1);
   }
   // Clicks whose dates all failed to parse are a format change, not a quiet
   // day: storing nothing would read as zero clicks.
   if (rows.length > 0 && counts.size === 0) return null;
-  return [...counts].map(([key, clicks]) => {
-    const [day, subId1] = key.split("\u0000");
-    return { day, subId1, clicks };
-  });
+  return [...counts].map(([subId1, clicks]) => ({ day, subId1, clicks }));
 }
 
 /** The header's column names only, for a log line when parsing fails. */

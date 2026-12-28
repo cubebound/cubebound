@@ -36,6 +36,12 @@ export type ImportRun = {
   /** Items per action id, only for the actions whose items were fetched. */
   items: Map<string, { line: number; sku: string | null; quantity: number | null; amount: string | null }[]>;
   clickDays: { day: string; subId1: string; clicks: number }[];
+  /**
+   * The days whose click exports were read in full. Their stored rows are
+   * replaced by `clickDays`, so a surface missing from a later, fuller export
+   * does not keep a stale count, and a day read as empty holds no rows.
+   */
+  clickDaysRead: string[];
   error: string | null;
 };
 
@@ -62,7 +68,7 @@ export async function storedActionAmounts(
 /**
  * One run, written in one transaction, in sequence on one connection: a
  * multi-row upsert of actions, the refreshed actions' items replaced, the
- * click days upserted, and the run row. Never a write per row in a loop
+ * re-read click days replaced, and the run row. Never a write per row in a loop
  * (docs/page-speed.md).
  */
 export async function saveImportRun(run: ImportRun): Promise<void> {
@@ -93,14 +99,11 @@ export async function saveImportRun(run: ImportRun): Promise<void> {
       const rows = [...run.items].flatMap(([actionId, items]) => items.map((item) => ({ actionId, ...item })));
       if (rows.length > 0) await tx.insert(affiliateActionItems).values(rows);
     }
+    if (run.clickDaysRead.length > 0) {
+      await tx.delete(affiliateClicksDaily).where(inArray(affiliateClicksDaily.day, run.clickDaysRead));
+    }
     if (run.clickDays.length > 0) {
-      await tx
-        .insert(affiliateClicksDaily)
-        .values(run.clickDays)
-        .onConflictDoUpdate({
-          target: [affiliateClicksDaily.day, affiliateClicksDaily.subId1],
-          set: { clicks: sql`excluded.clicks` },
-        });
+      await tx.insert(affiliateClicksDaily).values(run.clickDays);
     }
     await tx.insert(affiliateImports).values({
       startedAt: run.startedAt,
