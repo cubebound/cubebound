@@ -180,7 +180,9 @@ Two things dominate, and neither is the amount of data.
   `getRepresentativeCards`: as a query per render, 25 full rows about 7,350
   times a day, they were the largest egress line left once cube pages moved.
   The page's own card rides in that same call, for its Buy link's product id,
-  rather than adding a read.
+  rather than adding a read. **So do a draft's dealt cards**, through
+  `getDraftCards`, for the pick action, the draft page and `pack.png`; why,
+  and what it falls back to, is in [draft.md](draft.md).
   The popularity snapshot and the pick stats ([discovery.md](discovery.md))
   and `getCardIdentities` ([card-browser.md](card-browser.md)) are shared too.
   **Not every memo should be**: what stays in-process only, and why, is in

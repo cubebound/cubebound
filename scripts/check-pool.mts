@@ -20,7 +20,7 @@
  * guarding: the regression to prevent is someone removing the pool bounds or
  * the memo, and both of those are checkable directly and deterministically.
  *
- * Needs a database for the memo assertions, but issues eleven reads, not 240.
+ * Needs a database for the memo assertions, but issues fourteen reads, not 240.
  *
  *   npm run check:pool
  */
@@ -39,6 +39,11 @@ import {
 import { sql } from "drizzle-orm";
 
 import { db } from "../src/db";
+import {
+  draftCardsFromPool,
+  lateDraftCardIds,
+  readDraftCardsByIds,
+} from "../src/db/queries/drafts";
 import { collapseIdentityKey } from "../src/lib/card-ids";
 import { statsFromPicks } from "../src/lib/draft/pick-quality";
 import { memoize } from "../src/lib/memo";
@@ -527,6 +532,63 @@ try {
     `the pool holds ${pool.representativeByKey.size} representatives but there are ` +
       `${identityKeys.length} card identities: one side is collapsing or filtering differently`,
   );
+
+  // ---- a draft's dealt cards come from the pool ---------------------------
+  // Each pick read every dealt card's row twice, in the action and in the page
+  // it refreshes: ~350 KB a pick, and most of 27 December 2026's 358 MB of
+  // Supabase egress. `getDraftCards` now hydrates from the pool.
+  const draftsSource = stripComments(readFileSync("src/db/queries/drafts.ts", "utf8"));
+  const getDraftCardsBody =
+    /export async function getDraftCards\([\s\S]*?\n\}/.exec(draftsSource)?.[0] ?? "";
+  expect(
+    /\bgetCardPool\(\)/.test(getDraftCardsBody) && !/\bdb\b\s*\.select/.test(getDraftCardsBody),
+    "getDraftCards in src/db/queries/drafts.ts must hydrate from getCardPool(), with only " +
+      "late ids read directly (see docs/draft.md)",
+  );
+
+  // ...and the pool's answer must be the database's, baseRarity included, for
+  // every card. Key order is not part of the answer, so values compare sorted.
+  const stable = (value: unknown): string =>
+    JSON.stringify(value, (_key, v) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+        : v,
+    );
+  const allIds = [...pool.byId.keys()];
+  const direct = await readDraftCardsByIds(allIds);
+  const agree = (got: Map<string, unknown>, ids: readonly string[]) =>
+    ids.filter((id) => stable(got.get(id)) !== stable(direct.get(id)));
+  const fromPool = draftCardsFromPool(allIds, pool, new Map());
+  const draftDisagree = agree(fromPool, allIds);
+  expect(
+    allIds.length > 0 && direct.size === allIds.length && draftDisagree.length === 0,
+    `draftCardsFromPool differs from the database for ${draftDisagree.length} card(s), ` +
+      `first ${JSON.stringify(draftDisagree.slice(0, 3))}: a draft would render or ` +
+      "(version 1) replay different card data",
+  );
+  expect(
+    !draftCardsFromPool(["no-such-card"], pool, new Map()).has("no-such-card"),
+    "an id in neither the pool nor the database must stay absent, so restoreDraftState " +
+      "can say the draft is unresumable",
+  );
+  // The fallback: a card synced in after the pool filled, and a card whose
+  // base printing was, must both be read directly, with the right baseRarity.
+  const withBase = allIds.find((id) => pool.byId.get(id)!.baseId !== id);
+  if (withBase) {
+    const baseId = pool.byId.get(withBase)!.baseId;
+    for (const removed of [withBase, baseId]) {
+      const cut = { ...pool, byId: new Map([...pool.byId].filter(([id]) => id !== removed)) };
+      const late = lateDraftCardIds([withBase], cut);
+      const merged = draftCardsFromPool([withBase], cut, await readDraftCardsByIds(late));
+      expect(
+        late.includes(withBase) && agree(merged, [withBase]).length === 0,
+        `with ${removed === withBase ? "the card" : "its base printing"} missing from the ` +
+          `pool, ${withBase} must be read directly and match the database`,
+      );
+    }
+  } else {
+    expect(false, "no card in the pool has a base printing other than itself to test the fallback");
+  }
 
   expect(
     cardsSource.includes("looksLikeFilterOptions"),
